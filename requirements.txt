@@ -1,0 +1,19 @@
+# ==============================================================================
+# GeoPulse – Hyper-Local Retail Mobility Analytics
+# Production & Runtime Dependencies
+# ==============================================================================
+
+# Data manipulation and analytics
+pandas>=2.0.0,<3.0.0
+pyarrow>=14.0.0
+
+# Snowflake Data Cloud Connectivity
+snowflake-connector-python[pandas]>=3.5.0,<4.0.0
+
+# Configuration and Environment Management
+python-dotenv>=1.0.0
+pydantic>=2.5.0,<3.0.0
+pyyaml>=6.0.1
+
+# Geospatial calculations (Optional high-performance geometry, fallback in pure Python)
+shapely>=2.0.0

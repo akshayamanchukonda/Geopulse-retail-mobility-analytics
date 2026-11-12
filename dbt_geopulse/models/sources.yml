@@ -1,0 +1,39 @@
+version: 2
+
+sources:
+  - name: geopulse_raw
+    description: "Raw GPS telemetry ingestion schema in Snowflake"
+    database: "{{ env_var('SNOWFLAKE_DATABASE', 'GEOPULSE_DB') }}"
+    schema: "{{ env_var('SNOWFLAKE_SCHEMA_RAW', 'RAW') }}"
+    tables:
+      - name: RAW_GPS_PINGS
+        description: "Raw landed mobile device GPS pings loaded from Snowflake stage"
+        columns:
+          - name: DEVICE_ID
+            description: "Pseudonymous mobile device identifier"
+            tests:
+              - not_null
+          - name: TIMESTAMP
+            description: "Observation UTC timestamp"
+            tests:
+              - not_null
+          - name: LAT
+            description: "WGS-84 latitude coordinate"
+            tests:
+              - not_null
+          - name: LONG
+            description: "WGS-84 longitude coordinate"
+            tests:
+              - not_null
+          - name: HORIZONTAL_ACCURACY
+            description: "GPS error radius estimate in meters"
+          - name: SPEED_MPS
+            description: "Observed speed in meters per second"
+          - name: HEADING
+            description: "Azimuth in degrees"
+          - name: MOVEMENT_STATE
+            description: "Device activity state (DWELLING, WALKING, TRANSITING)"
+          - name: NEAREST_POI
+            description: "Closest retail Point of Interest code"
+          - name: DWELL_TIME_SEC
+            description: "Cumulative dwell duration in seconds"

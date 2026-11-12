@@ -1,0 +1,35 @@
+# ==============================================================================
+# dbt Profiles Configuration Example for Snowflake (profiles.yml)
+#
+# Usage:
+# Place this file in ~/.dbt/profiles.yml or specify --profiles-dir config/
+# Environment variables will be automatically interpolated by dbt.
+# ==============================================================================
+
+geopulse:
+  target: dev
+  outputs:
+    dev:
+      type: snowflake
+      account: "{{ env_var('SNOWFLAKE_ACCOUNT', 'xy12345.us-east-1') }}"
+      user: "{{ env_var('SNOWFLAKE_USER', 'geopulse_engineer') }}"
+      password: "{{ env_var('SNOWFLAKE_PASSWORD', '') }}"
+      role: "{{ env_var('SNOWFLAKE_ROLE', 'GEOPULSE_ADMIN_ROLE') }}"
+      database: "{{ env_var('SNOWFLAKE_DATABASE', 'GEOPULSE_DB') }}"
+      warehouse: "{{ env_var('SNOWFLAKE_WAREHOUSE', 'GEOPULSE_WH') }}"
+      schema: "{{ env_var('SNOWFLAKE_SCHEMA_STAGING', 'STAGING') }}"
+      threads: 4
+      client_session_keep_alive: False
+      query_tag: "dbt_geopulse_mobility"
+
+    prod:
+      type: snowflake
+      account: "{{ env_var('SNOWFLAKE_ACCOUNT', 'xy12345.us-east-1') }}"
+      user: "{{ env_var('SNOWFLAKE_USER', 'geopulse_prod_runner') }}"
+      private_key_path: "{{ env_var('SNOWFLAKE_PRIVATE_KEY_PATH', '') }}"
+      role: "{{ env_var('SNOWFLAKE_ROLE', 'GEOPULSE_PROD_ROLE') }}"
+      database: "{{ env_var('SNOWFLAKE_DATABASE', 'GEOPULSE_DB') }}"
+      warehouse: "{{ env_var('SNOWFLAKE_WAREHOUSE', 'GEOPULSE_PROD_WH') }}"
+      schema: "{{ env_var('SNOWFLAKE_SCHEMA_STAGING', 'STAGING') }}"
+      threads: 8
+      client_session_keep_alive: False

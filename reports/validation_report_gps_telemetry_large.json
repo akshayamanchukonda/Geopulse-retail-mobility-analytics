@@ -1,0 +1,23 @@
+{
+  "file_name": "gps_telemetry_large.csv",
+  "total_records": 250000,
+  "valid_records": 250000,
+  "invalid_records": 0,
+  "distinct_devices": 246,
+  "date_range_start": "2026-11-12 09:00:15",
+  "date_range_end": "2026-11-12 17:49:20",
+  "errors": {
+    "missing_device_id": 0,
+    "missing_lat": 0,
+    "missing_long": 0,
+    "missing_timestamp": 0,
+    "invalid_lat_range": 0,
+    "invalid_long_range": 0,
+    "invalid_timestamp_format": 0,
+    "duplicate_pings": 0,
+    "out_of_chronological_order": 0,
+    "unrealistic_coordinate_jumps": 0,
+    "outside_study_bbox": 214123
+  },
+  "sample_anomalies": []
+}

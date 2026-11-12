@@ -1,0 +1,35 @@
+version: 2
+
+models:
+  - name: stg_gps_pings
+    description: "Cleansed and deduplicated GPS telemetry pings with native GEOGRAPHY points"
+    columns:
+      - name: device_id
+        description: "Pseudonymous device identifier"
+        tests:
+          - not_null
+      - name: observed_at
+        description: "UTC observation timestamp"
+        tests:
+          - not_null
+      - name: latitude
+        description: "Cleansed latitude (-90 to 90)"
+        tests:
+          - not_null
+      - name: longitude
+        description: "Cleansed longitude (-180 to 180)"
+        tests:
+          - not_null
+      - name: location_geo
+        description: "Snowflake GEOGRAPHY point object generated via ST_MAKEPOINT(longitude, latitude)"
+        tests:
+          - not_null
+      - name: observation_date
+        description: "Date of observation for partitioning"
+        tests:
+          - not_null
+      - name: movement_state
+        description: "Categorical movement activity"
+        tests:
+          - accepted_values:
+              values: ['DWELLING', 'WALKING', 'TRANSITING', 'UNKNOWN']

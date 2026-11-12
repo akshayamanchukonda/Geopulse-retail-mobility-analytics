@@ -1,0 +1,173 @@
+# GeoPulse: Snowflake Spatial Data Engineering Setup Guide
+
+This guide details the step-by-step execution workflow to configure Snowflake, create internal stages, load raw GPS telemetry datasets, and convert spatial coordinates into native Snowflake `GEOGRAPHY` objects.
+
+> [!IMPORTANT]
+> In accordance with project safety guidelines, all SQL scripts are pre-configured, modular, and safe to execute (`IF NOT EXISTS`). Do not run paid cloud operations or execute against production without authorized credentials.
+
+---
+
+## 1. Prerequisites
+
+1. Access to a Snowflake account (Trial or Enterprise) with permissions to create databases, schemas, stages, and file formats (e.g. `SYSADMIN` or `ACCOUNTADMIN`).
+2. SnowSQL CLI installed, or access to the Snowflake Web UI (Snowsight).
+3. Local generated GPS dataset (e.g., `data/sample/sample_gps_pings.csv` or `data/raw/gps_telemetry_standard.csv`).
+
+---
+
+## 2. SQL Scripts Execution Order
+
+Execute the SQL scripts located in `sql/snowflake/` in numeric sequence:
+
+| Step | Script | Purpose |
+| :--- | :--- | :--- |
+| **01** | `01_create_database.sql` | Creates database `GEOPULSE_DB` with standard retention. |
+| **02** | `02_create_schema.sql` | Creates multi-tier schemas: `RAW`, `STAGING`, and `ANALYTICS`. |
+| **03** | `03_create_raw_table.sql` | Creates landing table `RAW.RAW_GPS_PINGS` preserving all telemetry attributes and audit columns. |
+| **04** | `04_create_geography_points.sql` | Creates `STAGING.STG_GPS_PINGS` with native `GEOGRAPHY` point column, clustering keys, and the `DIM_RETAIL_POI` dimension. |
+| **05** | `05_create_file_format.sql` | Creates named CSV file format `CSV_FORMAT_GEOPULSE` with header-skip and null handling. |
+| **06** | `06_create_stage.sql` | Creates internal stage `GEOPULSE_RAW_STAGE` with directory tables enabled. |
+| **07** | `07_load_gps_data.sql` | Contains dry-run validation (`RETURN_ERRORS`), production `COPY INTO` command, and spatial staging `MERGE`. |
+| **08** | `08_validate_loaded_data.sql` | Runs validation assertions (row counts, null checks, bounds) and spatial queries (`ST_DWITHIN`, `ST_DISTANCE`, `ST_MAKELINE`). |
+
+---
+
+## 3. Staging and Loading Files
+
+### Method A: Using SnowSQL CLI
+Open a terminal and connect to your Snowflake account:
+
+```bash
+snowsql -a <your_account_identifier> -u <your_username> -r GEOPULSE_ADMIN_ROLE -w GEOPULSE_WH -d GEOPULSE_DB -s RAW
+```
+
+Upload the raw CSV file to the internal named stage:
+
+```sql
+PUT file://C:/Users/.../data/raw/gps_telemetry_standard.csv @GEOPULSE_DB.RAW.GEOPULSE_RAW_STAGE AUTO_COMPRESS=TRUE OVERWRITE=TRUE;
+```
+
+Verify that the file is staged:
+
+```sql
+LIST @GEOPULSE_DB.RAW.GEOPULSE_RAW_STAGE;
+```
+
+### Method B: Using GeoPulse Python Loader CLI
+
+To inspect generated staging and loading commands without connecting (dry run):
+
+```bash
+python scripts/stage_and_load_snowflake.py --file data/sample/sample_gps_pings.csv
+```
+
+To execute against Snowflake once `.env` credentials are configured:
+
+```bash
+python scripts/stage_and_load_snowflake.py --file data/sample/sample_gps_pings.csv --execute
+```
+
+---
+
+## 4. Executing the Loading Pipeline
+
+### Step 1: Pre-Load Validation (Dry Run)
+Before modifying the table, execute a validation pass:
+
+```sql
+COPY INTO GEOPULSE_DB.RAW.RAW_GPS_PINGS
+FROM (
+    SELECT
+        t.$1::VARCHAR(64),
+        t.$2::NUMBER(10, 6),
+        t.$3::NUMBER(10, 6),
+        t.$4::TIMESTAMP_NTZ,
+        t.$5::FLOAT,
+        t.$6::FLOAT,
+        t.$7::FLOAT,
+        t.$8::VARCHAR(32),
+        t.$9::VARCHAR(64),
+        t.$10::INTEGER,
+        METADATA$FILENAME,
+        METADATA$FILE_ROW_NUMBER
+    FROM @GEOPULSE_DB.RAW.GEOPULSE_RAW_STAGE t
+)
+FILE_FORMAT = (FORMAT_NAME = 'GEOPULSE_DB.RAW.CSV_FORMAT_GEOPULSE')
+VALIDATION_MODE = 'RETURN_ERRORS';
+```
+
+If 0 rows are returned, all records conform to schema specifications.
+
+### Step 2: Production Bulk Load
+Run the production load:
+
+```sql
+COPY INTO GEOPULSE_DB.RAW.RAW_GPS_PINGS
+FROM (
+    SELECT
+        t.$1::VARCHAR(64),
+        t.$2::NUMBER(10, 6),
+        t.$3::NUMBER(10, 6),
+        t.$4::TIMESTAMP_NTZ,
+        t.$5::FLOAT,
+        t.$6::FLOAT,
+        t.$7::FLOAT,
+        t.$8::VARCHAR(32),
+        t.$9::VARCHAR(64),
+        t.$10::INTEGER,
+        METADATA$FILENAME,
+        METADATA$FILE_ROW_NUMBER
+    FROM @GEOPULSE_DB.RAW.GEOPULSE_RAW_STAGE t
+)
+FILE_FORMAT = (FORMAT_NAME = 'GEOPULSE_DB.RAW.CSV_FORMAT_GEOPULSE')
+ON_ERROR = 'CONTINUE'
+PURGE = FALSE;
+```
+
+---
+
+## 5. Converting to Native Snowflake GEOGRAPHY
+
+> [!WARNING]
+> In GIS standards and Snowflake `GEOGRAPHY`, coordinate parameter order is **Longitude first, Latitude second**: `ST_MAKEPOINT(Long, Lat)`. Supplying `(Lat, Long)` will corrupt spatial calculations!
+
+Execute the staging merge:
+
+```sql
+MERGE INTO GEOPULSE_DB.STAGING.STG_GPS_PINGS AS target
+USING (
+    SELECT
+        DEVICE_ID,
+        LAT,
+        LONG,
+        TIMESTAMP,
+        ST_MAKEPOINT(LONG, LAT) AS LOCATION_GEO,
+        HORIZONTAL_ACCURACY,
+        SPEED_MPS,
+        HEADING,
+        MOVEMENT_STATE,
+        NEAREST_POI,
+        DWELL_TIME_SEC,
+        _SOURCE_FILE,
+        ROW_NUMBER() OVER (PARTITION BY DEVICE_ID, TIMESTAMP ORDER BY _INGESTED_AT DESC) AS dedup_rank
+    FROM GEOPULSE_DB.RAW.RAW_GPS_PINGS
+    WHERE LAT BETWEEN -90.0 AND 90.0
+      AND LONG BETWEEN -180.0 AND 180.0
+      AND DEVICE_ID IS NOT NULL
+      AND TIMESTAMP IS NOT NULL
+) AS src
+ON target.DEVICE_ID = src.DEVICE_ID AND target.TIMESTAMP = src.TIMESTAMP
+WHEN NOT MATCHED AND src.dedup_rank = 1 THEN
+    INSERT (DEVICE_ID, LAT, LONG, TIMESTAMP, LOCATION_GEO, HORIZONTAL_ACCURACY, SPEED_MPS, HEADING, MOVEMENT_STATE, NEAREST_POI, DWELL_TIME_SEC, _SOURCE_FILE)
+    VALUES (src.DEVICE_ID, src.LAT, src.LONG, src.TIMESTAMP, src.LOCATION_GEO, src.HORIZONTAL_ACCURACY, src.SPEED_MPS, src.HEADING, src.MOVEMENT_STATE, src.NEAREST_POI, src.DWELL_TIME_SEC, src._SOURCE_FILE);
+```
+
+---
+
+## 6. Post-Load Spatial Verification
+
+Run the validation suite in `sql/snowflake/08_validate_loaded_data.sql`:
+1. **Row Count Verification:** Confirm raw versus staged counts match.
+2. **Quality Assertions:** Confirm `INVALID_LAT_COUNT = 0`, `INVALID_LONG_COUNT = 0`, and `NULL_GEOGRAPHY_COUNT = 0`.
+3. **Geofencing Query:** Test `ST_DWITHIN(LOCATION_GEO, ST_MAKEPOINT(-73.9892, 40.7508), 35.0)` to verify spatial filtering around Macy's Flagship.
+4. **Trajectory Query:** Test `ST_MAKELINE` to generate LineString geometries from ordered pings.

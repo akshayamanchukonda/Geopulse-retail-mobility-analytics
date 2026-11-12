@@ -1,0 +1,11 @@
+poi_id,poi_name,category,latitude,longitude,radius_meters,floor_levels,base_dwell_min_minutes,base_dwell_max_minutes,visit_probability
+POI_MACYS_01,Macy's Herald Square Flagship,Department Store,40.7508,-73.9892,55.0,9,25.0,75.0,0.25
+POI_APPLE_02,Apple Store Retail,Electronics,40.7496,-73.9878,30.0,2,15.0,45.0,0.2
+POI_ZARA_03,Zara Herald Square,Fashion Apparel,40.7502,-73.9885,35.0,3,15.0,40.0,0.22
+POI_TARGET_04,Target Herald Square,General Merchandise,40.7492,-73.9898,40.0,2,10.0,35.0,0.24
+POI_SEPHORA_05,Sephora 34th Street,Beauty & Cosmetics,40.7506,-73.9874,25.0,1,12.0,30.0,0.18
+POI_STARBUCKS_06,Starbucks Reserve & Cafe,Food & Beverage,40.7512,-73.9881,20.0,1,8.0,25.0,0.3
+POI_NIKE_07,Nike NYC House of Innovation,Sportswear & Footwear,40.7516,-73.9868,35.0,5,20.0,50.0,0.19
+POI_SHAKE_SHACK_08,Shake Shack Herald Center,Fast Casual Dining,40.7499,-73.9889,25.0,1,15.0,35.0,0.22
+POI_SUBWAY_HUB_09,34th St – Herald Square Transit Station,Public Transit Hub,40.7498,-73.9879,50.0,3,3.0,10.0,0.45
+POI_PARKING_GARAGE_10,Herald Center Parking Garage,Parking Facility,40.7491,-73.9884,35.0,6,5.0,120.0,0.25

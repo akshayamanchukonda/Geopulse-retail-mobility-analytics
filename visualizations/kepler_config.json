@@ -1,0 +1,148 @@
+{
+  "version": "v1",
+  "config": {
+    "visState": {
+      "filters": [
+        {
+          "dataId": "geopulse_gps_pings",
+          "id": "filter_timestamp",
+          "name": [
+            "Timestamp"
+          ],
+          "type": "timeRange",
+          "enlarged": true,
+          "isAnimating": false
+        }
+      ],
+      "layers": [
+        {
+          "id": "layer_device_points",
+          "type": "point",
+          "config": {
+            "dataId": "geopulse_gps_pings",
+            "label": "Device Pings",
+            "color": [
+              30,
+              144,
+              255
+            ],
+            "columns": {
+              "lat": "Lat",
+              "lng": "Long"
+            },
+            "isVisible": true,
+            "visConfig": {
+              "radius": 6,
+              "fixedRadius": false,
+              "opacity": 0.8,
+              "outline": false,
+              "thickness": 2,
+              "colorRange": {
+                "name": "Global Warming",
+                "type": "sequential",
+                "category": "Uber",
+                "colors": [
+                  "#5A1846",
+                  "#900C3F",
+                  "#C70039",
+                  "#E3611E",
+                  "#F1920E",
+                  "#FFC300"
+                ]
+              }
+            }
+          }
+        },
+        {
+          "id": "layer_foot_traffic_heatmap",
+          "type": "heatmap",
+          "config": {
+            "dataId": "geopulse_gps_pings",
+            "label": "Foot Traffic Density Heatmap",
+            "color": [
+              255,
+              69,
+              0
+            ],
+            "columns": {
+              "lat": "Lat",
+              "lng": "Long"
+            },
+            "isVisible": true,
+            "visConfig": {
+              "opacity": 0.75,
+              "radius": 25,
+              "colorRange": {
+                "name": "Uber Viz Heatmap",
+                "type": "sequential",
+                "colors": [
+                  "#12094c",
+                  "#411475",
+                  "#6b1c8c",
+                  "#94258f",
+                  "#bd3187",
+                  "#e1416e",
+                  "#f56b5c",
+                  "#fc9c74",
+                  "#fec89e"
+                ]
+              }
+            }
+          }
+        }
+      ],
+      "interactionConfig": {
+        "tooltip": {
+          "fieldsToShow": {
+            "geopulse_gps_pings": [
+              {
+                "name": "DeviceID",
+                "format": null
+              },
+              {
+                "name": "Timestamp",
+                "format": null
+              },
+              {
+                "name": "MovementState",
+                "format": null
+              },
+              {
+                "name": "NearestPOI",
+                "format": null
+              },
+              {
+                "name": "Speed_mps",
+                "format": null
+              },
+              {
+                "name": "DwellTimeSec",
+                "format": null
+              }
+            ]
+          },
+          "enabled": true
+        }
+      }
+    },
+    "mapState": {
+      "bearing": 0,
+      "dragRotate": false,
+      "latitude": 40.7505,
+      "longitude": -73.988,
+      "pitch": 45,
+      "zoom": 15.5,
+      "isSplit": false
+    },
+    "mapStyle": {
+      "styleType": "dark",
+      "topLayerGroups": {},
+      "visibleLayerGroups": {
+        "label": true,
+        "road": true,
+        "building": true,
+        "water": true
+      }
+    }
+  }
+}

@@ -1,0 +1,31 @@
+version: 2
+
+models:
+  - name: fct_device_mobility
+    description: "Curated analytical mobility fact table containing verified trajectories and retail dwell metrics"
+    columns:
+      - name: mobility_ping_sk
+        description: "Surrogate primary key MD5(device_id + observed_at)"
+        tests:
+          - unique
+          - not_null
+      - name: device_id
+        description: "Device identifier"
+        tests:
+          - not_null
+      - name: observed_at
+        description: "Observation timestamp"
+        tests:
+          - not_null
+      - name: location_geo
+        description: "Snowflake GEOGRAPHY point"
+        tests:
+          - not_null
+      - name: is_retail_visit
+        description: "Boolean flag indicating whether ping is an active retail visit (dwelling >= 5 min)"
+        tests:
+          - not_null
+      - name: is_kinematic_anomaly
+        description: "Boolean flag marking speed jumps above 45 m/s"
+        tests:
+          - not_null

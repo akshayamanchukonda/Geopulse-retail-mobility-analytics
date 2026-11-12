@@ -1,0 +1,34 @@
+name: "geopulse_mobility"
+version: "1.0.0"
+config-version: 2
+
+# This setting configures which "profile" dbt uses for this project.
+profile: "geopulse"
+
+# Directories
+model-paths: ["models"]
+analysis-paths: ["analyses"]
+test-paths: ["tests"]
+seed-paths: ["seeds"]
+macro-paths: ["macros"]
+snapshot-paths: ["snapshots"]
+
+clean-targets:
+  - "target"
+  - "dbt_packages"
+
+# Configuring models
+models:
+  geopulse_mobility:
+    # Staging: standardized views with data cleansing and GEOGRAPHY point creation
+    staging:
+      +materialized: view
+      +schema: STAGING
+    # Intermediate: trajectory window lag metrics and movement calculations
+    intermediate:
+      +materialized: view
+      +schema: STAGING
+    # Marts: analytical mobility facts and reporting tables
+    marts:
+      +materialized: table
+      +schema: ANALYTICS
