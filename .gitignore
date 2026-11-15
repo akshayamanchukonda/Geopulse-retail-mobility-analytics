@@ -101,3 +101,15 @@ data/staged/*
 !data/staged/.gitkeep
 data/processed/*
 !data/processed/.gitkeep
+
+# Backup and Temporary Files
+*.bak
+*.tmp
+*~
+
+# dbt Build Artifacts & Credentials
+dbt_geopulse/target/
+dbt_geopulse/dbt_packages/
+dbt_geopulse/.user.yml
+dbt_geopulse/profiles.yml
+!dbt_geopulse/profiles.yml.example

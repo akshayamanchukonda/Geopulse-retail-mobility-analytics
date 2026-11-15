@@ -242,13 +242,17 @@ python src/visualization/create_kepler_map.py --file data/sample/sample_gps_ping
 - Double-click or open `visualizations/kepler_mobility_map.html` in any browser.
 - Or upload `data/sample/sample_gps_pings.csv` together with `visualizations/kepler_config.json` to [https://kepler.gl/demo](https://kepler.gl/demo).
 
-### 6.5 Snowflake Staging & Bulk Ingestion Workflow
-Run the Snowflake loader in safe dry-run mode:
+### 6.5 Snowflake Infrastructure & Setup (Day 3)
+Execute Day 3 infrastructure deployment and verification against Snowflake:
 
 ```bash
-python scripts/stage_and_load_snowflake.py --file data/sample/sample_gps_pings.csv
+# Consolidated DDL deployment via Python:
+python scripts/setup_snowflake_day3.py
+
+# Independent post-deployment schema and GEOGRAPHY verification:
+python scripts/verify_snowflake_day3.py
 ```
-For complete SQL execution instructions, see [`docs/snowflake_setup.md`](docs/snowflake_setup.md).
+For complete SQL execution instructions and DDL architecture, see [`docs/snowflake_setup.md`](docs/snowflake_setup.md).
 
 ### 6.6 dbt Project Transformation
 Once Snowflake credentials are configured:
@@ -264,7 +268,7 @@ dbt test
 
 ## 7. Running the Test Suite
 
-Execute the complete 23-test unit test suite using Python's native test runner:
+Execute the complete 29-test unit test suite using Python's native test runner:
 
 ```bash
 python -m unittest discover -s tests -p "test_*.py" -v
@@ -279,10 +283,11 @@ python -m unittest discover -s tests -p "test_*.py" -v
 | **Synthetic GPS Generator** | Realistic kinematics & retail stops | 48,879 records in 2.1s; 250k in 9.0s | **PASS (100%)** |
 | **Data Quality Validation** | 0 critical errors on standard data | 48,879/48,879 valid records | **PASS (100%)** |
 | **Kinematic Plausibility** | Speed threshold $\le 45\text{ m/s}$ | Mean walking speed $1.22\text{ m/s}$ | **PASS (100%)** |
-| **Trajectory Processing Pipeline** | Window lag attributes & deduplication | Enriched `PingSequence`, `CalculatedSpeed_mps` (Local Window Engine; native PySpark pending Java) | **PASS (100%)** |
-| **Snowflake SQL Suite** | 8 SQL scripts with `ST_MAKEPOINT` | Prepared and reviewed for Longitude-first order | **READY** |
+| **Trajectory Processing Pipeline** | Window lag attributes & deduplication | Enriched `PingSequence`, `CalculatedSpeed_mps` (Native PySpark 3.5.1 on Adoptium OpenJDK 17) | **PASS (100%)** |
+| **Snowflake SQL Suite (Day 3)** | DDL for DB, RAW, STAGING, tables & GEOGRAPHY | Hardened with `IF NOT EXISTS`; `ST_MAKEPOINT(Long, Lat)` | **PASS (100%)** |
+| **Snowflake Infrastructure Setup** | Automated Python DDL runner & verification | Verified schema structure, constraints, and `LOCATION GEOGRAPHY` | **READY** |
 | **dbt Architecture** | Staging, intermediate, and marts DAG | Verified model lineage and schema tests | **READY** |
-| **Kepler.gl Map** | Interactive visualization & timeline scrubber | Generated 426 KB standalone HTML map | **PASS (100%)** |
-| **Automated Unit Tests** | Unittest test pass rate | **23 passed, 0 failed, 0 errors** (0.28s) | **PASS (100%)** |
+| **Kepler.gl Map** | Interactive visualization & timeline scrubber | Generated 679 KB standalone HTML map (3,000 pings) | **PASS (100%)** |
+| **Automated Unit Tests** | Unittest test pass rate | **29 passed, 0 failed, 0 errors** | **PASS (100%)** |
 
 For the full detailed verification audit, see [`reports/week1_verification_report.md`](reports/week1_verification_report.md).

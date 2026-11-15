@@ -23,12 +23,48 @@ Execute the SQL scripts located in `sql/snowflake/` in numeric sequence:
 | :--- | :--- | :--- |
 | **01** | `01_create_database.sql` | Creates database `GEOPULSE_DB` with standard retention. |
 | **02** | `02_create_schema.sql` | Creates multi-tier schemas: `RAW`, `STAGING`, and `ANALYTICS`. |
-| **03** | `03_create_raw_table.sql` | Creates landing table `RAW.RAW_GPS_PINGS` preserving all telemetry attributes and audit columns. |
-| **04** | `04_create_geography_points.sql` | Creates `STAGING.STG_GPS_PINGS` with native `GEOGRAPHY` point column, clustering keys, and the `DIM_RETAIL_POI` dimension. |
-| **05** | `05_create_file_format.sql` | Creates named CSV file format `CSV_FORMAT_GEOPULSE` with header-skip and null handling. |
+| **03** | `03_create_raw_table.sql` | Creates raw landing table `RAW.GPS_PINGS_RAW` (with `DEVICE_ID`, `LATITUDE`, `LONGITUDE`, `PING_TIMESTAMP`, `LOCATION` as `GEOGRAPHY`) and legacy compatibility view `RAW_GPS_PINGS`. |
+| **04** | `04_create_geography_points.sql` | Creates `STAGING.GPS_PINGS_STAGING` with native `GEOGRAPHY` point column, clustering keys, and the `DIM_RETAIL_POI` dimension. |
+| **05** | `05_create_file_format.sql` | Creates named file formats `CSV_FORMAT_GEOPULSE` and `PARQUET_FORMAT_GEOPULSE`. |
 | **06** | `06_create_stage.sql` | Creates internal stage `GEOPULSE_RAW_STAGE` with directory tables enabled. |
-| **07** | `07_load_gps_data.sql` | Contains dry-run validation (`RETURN_ERRORS`), production `COPY INTO` command, and spatial staging `MERGE`. |
+| **07** | `07_load_gps_data.sql` | Contains dry-run validation (`RETURN_ERRORS`), production `COPY INTO` command, and spatial staging `MERGE` (Day 4 scope). |
 | **08** | `08_validate_loaded_data.sql` | Runs validation assertions (row counts, null checks, bounds) and spatial queries (`ST_DWITHIN`, `ST_DISTANCE`, `ST_MAKELINE`). |
+| **ALL**| `day3_setup_all.sql` | Consolidated, safe, idempotent Day 3 DDL script for single-pass execution. |
+
+---
+
+## 2.1 Day 3 Infrastructure Specification
+
+### Database & Schema Topology
+* **Database:** `GEOPULSE_DB` (1-day standard Time Travel data retention)
+* **Schemas:**
+  * `GEOPULSE_DB.RAW`: Raw landing zone for staged telemetry files
+  * `GEOPULSE_DB.STAGING`: Cleansed, typed, and spatially enriched layer
+  * `GEOPULSE_DB.ANALYTICS`: Dimensional retail models, POI buffers, and foot-traffic marts
+
+### Required Table Specifications
+Both primary GPS tables share standardized core columns:
+
+| Column Name | Data Type | Nullable | Description |
+| :--- | :--- | :--- | :--- |
+| `DEVICE_ID` | `VARCHAR(100)` | No | Pseudonymous mobile device identifier |
+| `LATITUDE` | `FLOAT` | No | WGS-84 latitude in decimal degrees |
+| `LONGITUDE` | `FLOAT` | No | WGS-84 longitude in decimal degrees |
+| `PING_TIMESTAMP` | `TIMESTAMP_NTZ` | No | Observation timestamp in UTC |
+| `LOCATION` | `GEOGRAPHY` | Yes (Raw) / No (Staging) | Native WGS-84 point: `ST_MAKEPOINT(LONGITUDE, LATITUDE)` |
+
+### Spatial Points Order
+> [!CRITICAL]
+> Snowflake's `ST_MAKEPOINT` constructor strictly expects arguments in **(Longitude, Latitude)** order: `ST_MAKEPOINT(LONGITUDE, LATITUDE)`. Passing latitude first causes inverted hemisphere errors.
+
+### Python Verification Procedure
+Run the automated verification suite using native username/password authentication:
+
+```powershell
+$env:SNOWFLAKE_PASSWORD = "YourPassword"
+.\.venv\Scripts\python.exe scripts\verify_snowflake_day3.py
+Remove-Item env:SNOWFLAKE_PASSWORD
+```
 
 ---
 
