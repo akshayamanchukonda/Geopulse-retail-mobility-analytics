@@ -105,19 +105,41 @@ python scripts/stage_and_load_snowflake.py --file data/sample/sample_gps_pings.c
 
 ---
 
-## 4. Executing the Loading Pipeline
+## 4. Executing the Loading Pipeline (Day 4)
 
-### Step 1: Pre-Load Validation (Dry Run)
+### Automated Pipeline Execution
+Run the complete ingestion and validation workflow via the official Python runner:
+
+```powershell
+$env:SNOWFLAKE_PASSWORD = "YourPassword"
+.\.venv\Scripts\python.exe scripts\ingest_and_validate_day4.py
+Remove-Item env:SNOWFLAKE_PASSWORD
+```
+
+### Manual SQL Ingestion Workflow
+
+#### Step 1: Stage Upload (PUT)
+Upload the standard telemetry CSV into the internal stage:
+```sql
+PUT file://C:/Users/.../data/raw/gps_telemetry_standard.csv @GEOPULSE_DB.RAW.GEOPULSE_RAW_STAGE AUTO_COMPRESS=TRUE OVERWRITE=FALSE;
+```
+
+#### Step 2: Pre-Load Validation (Dry Run)
 Before modifying the table, execute a validation pass:
 
 ```sql
-COPY INTO GEOPULSE_DB.RAW.RAW_GPS_PINGS
+COPY INTO GEOPULSE_DB.RAW.GPS_PINGS_RAW (
+    DEVICE_ID, LATITUDE, LONGITUDE, PING_TIMESTAMP, LOCATION,
+    HORIZONTAL_ACCURACY, SPEED_MPS, HEADING, MOVEMENT_STATE,
+    NEAREST_POI, DWELL_TIME_SEC, _SOURCE_FILE, _ROW_NUMBER
+)
 FROM (
     SELECT
-        t.$1::VARCHAR(64),
-        t.$2::NUMBER(10, 6),
-        t.$3::NUMBER(10, 6),
+        t.$1::VARCHAR(100),
+        t.$2::FLOAT,
+        t.$3::FLOAT,
         t.$4::TIMESTAMP_NTZ,
+        ST_MAKEPOINT(t.$3::FLOAT, t.$2::FLOAT), -- Longitude ($3) first, Latitude ($2) second
         t.$5::FLOAT,
         t.$6::FLOAT,
         t.$7::FLOAT,
@@ -129,15 +151,78 @@ FROM (
     FROM @GEOPULSE_DB.RAW.GEOPULSE_RAW_STAGE t
 )
 FILE_FORMAT = (FORMAT_NAME = 'GEOPULSE_DB.RAW.CSV_FORMAT_GEOPULSE')
+PATTERN = '.*gps_telemetry_standard[.]csv([.]gz)?'
 VALIDATION_MODE = 'RETURN_ERRORS';
 ```
 
-If 0 rows are returned, all records conform to schema specifications.
+If 0 rows are returned, all 48,879 records conform to schema specifications.
 
-### Step 2: Production Bulk Load
-Run the production load:
+#### Step 3: Production Bulk Load
+Execute production ingestion into `RAW.GPS_PINGS_RAW`:
 
 ```sql
+COPY INTO GEOPULSE_DB.RAW.GPS_PINGS_RAW (
+    DEVICE_ID, LATITUDE, LONGITUDE, PING_TIMESTAMP, LOCATION,
+    HORIZONTAL_ACCURACY, SPEED_MPS, HEADING, MOVEMENT_STATE,
+    NEAREST_POI, DWELL_TIME_SEC, _SOURCE_FILE, _ROW_NUMBER
+)
+FROM (
+    SELECT
+        t.$1::VARCHAR(100),
+        t.$2::FLOAT,
+        t.$3::FLOAT,
+        t.$4::TIMESTAMP_NTZ,
+        ST_MAKEPOINT(t.$3::FLOAT, t.$2::FLOAT),
+        t.$5::FLOAT,
+        t.$6::FLOAT,
+        t.$7::FLOAT,
+        t.$8::VARCHAR(32),
+        t.$9::VARCHAR(64),
+        t.$10::INTEGER,
+        METADATA$FILENAME,
+        METADATA$FILE_ROW_NUMBER
+    FROM @GEOPULSE_DB.RAW.GEOPULSE_RAW_STAGE t
+)
+FILE_FORMAT = (FORMAT_NAME = 'GEOPULSE_DB.RAW.CSV_FORMAT_GEOPULSE')
+PATTERN = '.*gps_telemetry_standard[.]csv([.]gz)?'
+ON_ERROR = 'CONTINUE'
+PURGE = FALSE;
+```
+
+#### Step 4: Staging Merge & Deduplication
+Execute spatial transformation into `STAGING.GPS_PINGS_STAGING`:
+
+```sql
+MERGE INTO GEOPULSE_DB.STAGING.GPS_PINGS_STAGING AS target
+USING (
+    SELECT
+        DEVICE_ID, LATITUDE, LONGITUDE, PING_TIMESTAMP, LOCATION,
+        HORIZONTAL_ACCURACY, SPEED_MPS, HEADING, MOVEMENT_STATE,
+        NEAREST_POI, DWELL_TIME_SEC, _SOURCE_FILE,
+        ROW_NUMBER() OVER (
+            PARTITION BY DEVICE_ID, PING_TIMESTAMP
+            ORDER BY _INGESTED_AT DESC
+        ) AS dedup_rank
+    FROM GEOPULSE_DB.RAW.GPS_PINGS_RAW
+    WHERE LATITUDE BETWEEN -90.0 AND 90.0
+      AND LONGITUDE BETWEEN -180.0 AND 180.0
+      AND DEVICE_ID IS NOT NULL
+      AND PING_TIMESTAMP IS NOT NULL
+) AS src
+ON target.DEVICE_ID = src.DEVICE_ID
+   AND target.PING_TIMESTAMP = src.PING_TIMESTAMP
+WHEN NOT MATCHED AND src.dedup_rank = 1 THEN
+    INSERT (
+        DEVICE_ID, LATITUDE, LONGITUDE, PING_TIMESTAMP, LOCATION,
+        HORIZONTAL_ACCURACY, SPEED_MPS, HEADING, MOVEMENT_STATE,
+        NEAREST_POI, DWELL_TIME_SEC, _SOURCE_FILE
+    )
+    VALUES (
+        src.DEVICE_ID, src.LATITUDE, src.LONGITUDE, src.PING_TIMESTAMP,
+        src.LOCATION, src.HORIZONTAL_ACCURACY, src.SPEED_MPS, src.HEADING,
+        src.MOVEMENT_STATE, src.NEAREST_POI, src.DWELL_TIME_SEC, src._SOURCE_FILE
+    );
+```
 COPY INTO GEOPULSE_DB.RAW.RAW_GPS_PINGS
 FROM (
     SELECT

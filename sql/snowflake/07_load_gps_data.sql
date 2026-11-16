@@ -1,23 +1,29 @@
 -- ==============================================================================
 -- GeoPulse: Hyper-Local Retail Mobility Analytics
 -- Week 1: Snowflake Spatial Data Engineering
--- Script 07: COPY INTO Raw GPS Telemetry Loading Pipeline
--- Executes high-throughput bulk ingestion with error handling and audit metadata.
+-- Script 07: GPS Telemetry Bulk Ingestion Pipeline (Day 4)
+-- Database: GEOPULSE_DB | Schema: RAW
+-- Target Table: GEOPULSE_DB.RAW.GPS_PINGS_RAW
+-- Staging Table: GEOPULSE_DB.STAGING.GPS_PINGS_STAGING
+-- CRITICAL: Native GEOGRAPHY constructed with Longitude first, Latitude second:
+--           ST_MAKEPOINT(LONGITUDE, LATITUDE)
 -- ==============================================================================
 
+USE WAREHOUSE COMPUTE_WH;
 USE DATABASE GEOPULSE_DB;
 USE SCHEMA RAW;
 
 -- ------------------------------------------------------------------------------
 -- Step 1: Pre-Load Validation (Dry Run)
--- Validates staged files against table schema without modifying target table.
--- Returns parse errors if malformed data exists.
+-- Validates staged file without modifying target table.
+-- Returns parsing errors if malformed data exists.
 -- ------------------------------------------------------------------------------
-COPY INTO GEOPULSE_DB.RAW.RAW_GPS_PINGS (
+COPY INTO GEOPULSE_DB.RAW.GPS_PINGS_RAW (
     DEVICE_ID,
-    LAT,
-    LONG,
-    TIMESTAMP,
+    LATITUDE,
+    LONGITUDE,
+    PING_TIMESTAMP,
+    LOCATION,
     HORIZONTAL_ACCURACY,
     SPEED_MPS,
     HEADING,
@@ -29,10 +35,11 @@ COPY INTO GEOPULSE_DB.RAW.RAW_GPS_PINGS (
 )
 FROM (
     SELECT
-        t.$1::VARCHAR(64),
-        t.$2::NUMBER(10, 6),
-        t.$3::NUMBER(10, 6),
+        t.$1::VARCHAR(100),
+        t.$2::FLOAT,
+        t.$3::FLOAT,
         t.$4::TIMESTAMP_NTZ,
+        ST_MAKEPOINT(t.$3::FLOAT, t.$2::FLOAT), -- Longitude ($3) first, Latitude ($2) second
         t.$5::FLOAT,
         t.$6::FLOAT,
         t.$7::FLOAT,
@@ -44,17 +51,19 @@ FROM (
     FROM @GEOPULSE_DB.RAW.GEOPULSE_RAW_STAGE t
 )
 FILE_FORMAT = (FORMAT_NAME = 'GEOPULSE_DB.RAW.CSV_FORMAT_GEOPULSE')
+PATTERN = '.*gps_telemetry_standard[.]csv([.]gz)?'
 VALIDATION_MODE = 'RETURN_ERRORS';
 
 -- ------------------------------------------------------------------------------
 -- Step 2: Production Bulk Load
--- Executes actual loading with ON_ERROR resilience and lineage capture.
+-- Ingests standard dataset into RAW landing table with audit lineage.
 -- ------------------------------------------------------------------------------
-COPY INTO GEOPULSE_DB.RAW.RAW_GPS_PINGS (
+COPY INTO GEOPULSE_DB.RAW.GPS_PINGS_RAW (
     DEVICE_ID,
-    LAT,
-    LONG,
-    TIMESTAMP,
+    LATITUDE,
+    LONGITUDE,
+    PING_TIMESTAMP,
+    LOCATION,
     HORIZONTAL_ACCURACY,
     SPEED_MPS,
     HEADING,
@@ -66,10 +75,11 @@ COPY INTO GEOPULSE_DB.RAW.RAW_GPS_PINGS (
 )
 FROM (
     SELECT
-        t.$1::VARCHAR(64),
-        t.$2::NUMBER(10, 6),
-        t.$3::NUMBER(10, 6),
+        t.$1::VARCHAR(100),
+        t.$2::FLOAT,
+        t.$3::FLOAT,
         t.$4::TIMESTAMP_NTZ,
+        ST_MAKEPOINT(t.$3::FLOAT, t.$2::FLOAT), -- Longitude ($3) first, Latitude ($2) second
         t.$5::FLOAT,
         t.$6::FLOAT,
         t.$7::FLOAT,
@@ -81,12 +91,13 @@ FROM (
     FROM @GEOPULSE_DB.RAW.GEOPULSE_RAW_STAGE t
 )
 FILE_FORMAT = (FORMAT_NAME = 'GEOPULSE_DB.RAW.CSV_FORMAT_GEOPULSE')
+PATTERN = '.*gps_telemetry_standard[.]csv([.]gz)?'
 ON_ERROR = 'CONTINUE'
 PURGE = FALSE;
 
 -- ------------------------------------------------------------------------------
 -- Step 3: Ingestion Audit Check
--- Inspect loaded row counts and file statuses
+-- Inspect load history, row counts, and status for GPS_PINGS_RAW
 -- ------------------------------------------------------------------------------
 SELECT
     FILE_NAME,
@@ -96,23 +107,25 @@ SELECT
     STATUS,
     LAST_LOAD_TIME
 FROM TABLE(INFORMATION_SCHEMA.COPY_HISTORY(
-    TABLE_NAME => 'RAW_GPS_PINGS',
+    TABLE_NAME => 'GPS_PINGS_RAW',
     START_TIME => DATEADD(HOURS, -24, CURRENT_TIMESTAMP())
 ))
 ORDER BY LAST_LOAD_TIME DESC;
 
 -- ------------------------------------------------------------------------------
 -- Step 4: Spatial Transformation & Staging Merge
--- Transforms raw coordinates into STAGING.STG_GPS_PINGS with ST_MAKEPOINT(LONG, LAT).
+-- Merges validated records into STAGING.GPS_PINGS_STAGING.
+-- Deduplicates on (DEVICE_ID, PING_TIMESTAMP) and preserves native GEOGRAPHY.
+-- Idempotent: Can be safely rerun without creating duplicates.
 -- ------------------------------------------------------------------------------
-MERGE INTO GEOPULSE_DB.STAGING.STG_GPS_PINGS AS target
+MERGE INTO GEOPULSE_DB.STAGING.GPS_PINGS_STAGING AS target
 USING (
     SELECT
         DEVICE_ID,
-        LAT,
-        LONG,
-        TIMESTAMP,
-        ST_MAKEPOINT(LONG, LAT) AS LOCATION_GEO,
+        LATITUDE,
+        LONGITUDE,
+        PING_TIMESTAMP,
+        LOCATION,
         HORIZONTAL_ACCURACY,
         SPEED_MPS,
         HEADING,
@@ -121,24 +134,24 @@ USING (
         DWELL_TIME_SEC,
         _SOURCE_FILE,
         ROW_NUMBER() OVER (
-            PARTITION BY DEVICE_ID, TIMESTAMP 
+            PARTITION BY DEVICE_ID, PING_TIMESTAMP
             ORDER BY _INGESTED_AT DESC
         ) AS dedup_rank
-    FROM GEOPULSE_DB.RAW.RAW_GPS_PINGS
-    WHERE LAT BETWEEN -90.0 AND 90.0
-      AND LONG BETWEEN -180.0 AND 180.0
+    FROM GEOPULSE_DB.RAW.GPS_PINGS_RAW
+    WHERE LATITUDE BETWEEN -90.0 AND 90.0
+      AND LONGITUDE BETWEEN -180.0 AND 180.0
       AND DEVICE_ID IS NOT NULL
-      AND TIMESTAMP IS NOT NULL
+      AND PING_TIMESTAMP IS NOT NULL
 ) AS src
-ON target.DEVICE_ID = src.DEVICE_ID 
-   AND target.TIMESTAMP = src.TIMESTAMP
+ON target.DEVICE_ID = src.DEVICE_ID
+   AND target.PING_TIMESTAMP = src.PING_TIMESTAMP
 WHEN NOT MATCHED AND src.dedup_rank = 1 THEN
     INSERT (
         DEVICE_ID,
-        LAT,
-        LONG,
-        TIMESTAMP,
-        LOCATION_GEO,
+        LATITUDE,
+        LONGITUDE,
+        PING_TIMESTAMP,
+        LOCATION,
         HORIZONTAL_ACCURACY,
         SPEED_MPS,
         HEADING,
@@ -149,10 +162,10 @@ WHEN NOT MATCHED AND src.dedup_rank = 1 THEN
     )
     VALUES (
         src.DEVICE_ID,
-        src.LAT,
-        src.LONG,
-        src.TIMESTAMP,
-        src.LOCATION_GEO,
+        src.LATITUDE,
+        src.LONGITUDE,
+        src.PING_TIMESTAMP,
+        src.LOCATION,
         src.HORIZONTAL_ACCURACY,
         src.SPEED_MPS,
         src.HEADING,
