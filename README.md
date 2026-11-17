@@ -4,7 +4,7 @@
 [![Snowflake](https://img.shields.io/badge/Snowflake-GEOGRAPHY-29B5E8.svg)](https://www.snowflake.com/)
 [![dbt](https://img.shields.io/badge/dbt-Snowflake_Adapter-FF694B.svg)](https://www.getdbt.com/)
 [![Kepler.gl](https://img.shields.io/badge/Kepler.gl-Geospatial_BI-1FBAD6.svg)](https://kepler.gl/)
-[![Tests](https://img.shields.io/badge/Tests-23%20Passed-brightgreen.svg)]()
+[![Tests](https://img.shields.io/badge/Tests-42%20Passed-brightgreen.svg)]()
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 
 > **GeoPulse** is an enterprise spatial data engineering and hyper-local retail mobility analytics platform focused on ingesting, processing, modeling, and visualizing mobile device telemetry to deliver actionable foot-traffic intelligence, visit dwell times, and cross-shopping journey analytics for physical retail commercial hubs.
@@ -51,21 +51,23 @@ flowchart LR
     end
 
     subgraph S3 ["3. Snowflake Storage"]
-        C -->|PUT| G["@GEOPULSE_RAW_STAGE<br/>(Internal Stage)"]
-        G -->|COPY INTO| H["RAW.RAW_GPS_PINGS<br/>(Landing Table)"]
-        H -->|ST_MAKEPOINT Long, Lat| I["STAGING.STG_GPS_PINGS<br/>(GEOGRAPHY Points)"]
+        C -->|GZIP PUT| G["@GEOPULSE_RAW_STAGE<br/>(Internal Stage)"]
+        G -->|Validation Temp Table| V["GPS_PINGS_VALIDATION_TMP<br/>(RETURN_ERRORS)"]
+        V -->|COPY INTO| H["RAW.GPS_PINGS_RAW<br/>(48,879 Rows Landed)"]
+        H -->|Spatial MERGE Long, Lat| I["STAGING.GPS_PINGS_STAGING<br/>(48,879 GEOGRAPHY Points)"]
     end
 
     subgraph S4 ["4. dbt Transformation"]
         H -.-> J["stg_gps_pings (View)"]
         J --> K["int_device_movement (View)"]
         K --> L["fct_device_mobility (Table)"]
+        L --> M["mart_retail_poi_dwell (Table)"]
     end
 
     subgraph S5 ["5. Geospatial BI"]
-        C --> M["KeplerMapBuilder"]
-        M --> N["kepler_mobility_map.html<br/>(Interactive Map)"]
-        M --> O["kepler_config.json<br/>(Kepler Config)"]
+        C --> N["KeplerMapBuilder"]
+        N --> O["kepler_mobility_map.html<br/>(Interactive Map)"]
+        N --> P["kepler_config.json<br/>(Kepler Config)"]
     end
 ```
 
@@ -75,127 +77,125 @@ flowchart LR
 
 ```
 Geopulse-retail-mobility-analytics/
-├── .env.example                       # Template environment configuration (no secrets committed)
-├── .gitignore                          # Protects virtualenvs, credentials, and generated datasets
-├── README.md                           # Main project documentation
-├── pyproject.toml                      # Modern packaging and tool configuration
-├── requirements.txt                    # Core production dependencies
-├── requirements-dev.txt                # Development, linting, and testing dependencies
-├── setup.py                            # Package setup configuration
+├── .env.example                               # Template environment configuration (no secrets committed)
+├── .gitignore                                 # Protects virtualenvs, credentials, and generated datasets
+├── README.md                                  # Main project documentation
+├── pyproject.toml                             # Modern packaging and tool configuration
+├── requirements.txt                           # Core production dependencies
+├── requirements-dev.txt                       # Development, linting, and testing dependencies
+├── setup.py                                   # Package setup configuration
 │
 ├── config/
-│   ├── settings.py                     # Centralized project configuration, paths, and defaults
-│   └── profiles.yml.example            # Example dbt Snowflake profile
+│   ├── settings.py                            # Centralized project configuration, paths, and defaults
+│   └── profiles.yml.example                   # Example dbt Snowflake profile
 │
 ├── data/
-│   ├── raw/                            # Generated raw GPS telemetry (gitignored)
-│   ├── processed/                      # Cleansed, window-enriched telemetry (gitignored)
-│   ├── sample/                         # Lightweight test sample datasets
+│   ├── raw/                                   # Generated raw GPS telemetry (gitignored)
+│   ├── processed/                             # Cleansed, window-enriched telemetry (gitignored)
+│   ├── sample/                                # Lightweight test sample datasets
 │   └── reference/
-│       └── retail_locations.csv        # POI catalog with store coordinates and radii
+│       └── retail_locations.csv               # POI catalog with store coordinates and radii
 │
-├── dbt_geopulse/                       # Complete dbt transformation project
-│   ├── dbt_project.yml                 # dbt project specification
-│   ├── packages.yml                    # dbt dependencies (dbt_utils)
-│   └── models/
-│       ├── sources.yml                 # Snowflake raw source table declarations
-│       ├── staging/
-│       │   ├── stg_gps_pings.sql       # Cleansed view with ST_MAKEPOINT(Long, Lat)
-│       │   └── staging_schema.yml      # Schema tests & column documentation
-│       ├── intermediate/
-│       │   └── int_device_movement.sql # Window lag trajectory distance & speed calculations
-│       └── marts/
-│           ├── fct_device_mobility.sql # Analytical mobility fact table with retail visit flags
-│           └── mart_schema.yml         # Mart schema tests
+├── dbt_geopulse/                              # Complete dbt transformation project
+│   ├── dbt_project.yml                        # dbt project specification
+│   ├── packages.yml                           # dbt dependencies (dbt_utils 1.1.1)
+│   ├── package-lock.yml                       # Locked package lockfile
+│   ├── profiles.yml.example                   # Sanitized dbt profile template
+│   ├── models/
+│   │   ├── sources.yml                        # RAW_GPS_PINGS and GPS_PINGS_RAW source schema definitions
+│   │   ├── staging/
+│   │   │   ├── stg_gps_pings.sql              # Cleansed view with ST_MAKEPOINT(Long, Lat)
+│   │   │   └── staging_schema.yml             # Staging schema tests & column documentation
+│   │   ├── intermediate/
+│   │   │   ├── int_device_movement.sql        # Window lag trajectory distance & speed calculations
+│   │   │   └── intermediate_schema.yml        # Intermediate schema tests & documentation
+│   │   └── marts/
+│   │       ├── fct_device_mobility.sql        # Analytical mobility fact table with retail visit flags
+│   │       ├── mart_retail_poi_dwell.sql      # Daily retail POI foot traffic & dwell metrics mart
+│   │       └── mart_schema.yml                # Mart schema tests & documentation
+│   └── tests/
+│       ├── assert_chronological_timestamps.sql # Singular test: timestamps not in future or ancient
+│       ├── assert_kinematic_speed_bounds.sql   # Singular test: speed non-negative and <= 100 m/s
+│       ├── assert_no_duplicate_pings.sql       # Singular test: uniqueness of (device_id, observed_at)
+│       ├── assert_valid_coordinates.sql        # Singular test: WGS-84 coordinate bounds
+│       └── assert_valid_geography_location.sql # Singular test: non-null location_geo objects
 │
 ├── docs/
-│   ├── architecture.md                 # Detailed technical design & data dictionary
-│   ├── snowflake_setup.md              # Snowflake setup, staging, and COPY INTO guide
-│   └── execution_guide.md              # Step-by-step developer execution guide
+│   ├── architecture.md                        # Detailed technical design & data dictionary
+│   ├── snowflake_setup.md                     # Snowflake setup, staging, and COPY INTO guide
+│   ├── dbt_setup.md                           # dbt setup, DAG compilation, and execution instructions
+│   └── execution_guide.md                     # Step-by-step developer execution guide
 │
 ├── reports/
-│   └── week1_verification_report.md    # Empirical Week 1 test & benchmark verification report
+│   ├── geopulse_week1_master_technical_delivery_report.md # Comprehensive Week 1 technical master delivery report
+│   ├── week1_day1_report.md                   # Day 1 data synthesis report
+│   ├── week1_day2_report.md                   # Day 2 PySpark and Kepler.gl report
+│   ├── week1_day3_report.md                   # Day 3 Snowflake DDL report
+│   └── week1_verification_report.md           # Empirical Week 1 test & benchmark verification report
 │
 ├── scripts/
-│   └── stage_and_load_snowflake.py     # Snowflake staging and loading CLI utility
+│   ├── ingest_and_validate_day4.py            # Automated Snowflake stage PUT, COPY INTO, and MERGE runner
+│   ├── stage_and_load_snowflake.py            # Snowflake staging and loading CLI utility
+│   ├── verify_snowflake_day3.py               # Automated Day 3 Snowflake object verification
+│   └── verify_snowflake_day4.py               # Day 4 validation query script
 │
 ├── src/
 │   ├── __init__.py
 │   ├── data_generation/
 │   │   ├── __init__.py
-│   │   ├── generate_gps_data.py        # Core synthetic GPS trajectory generation CLI
-│   │   └── poi_catalog.py              # Retail store points of interest & geofence catalog
+│   │   ├── generate_gps_data.py               # Core synthetic GPS trajectory generation CLI
+│   │   └── poi_catalog.py                     # Retail store points of interest & geofence catalog
 │   ├── processing/
 │   │   ├── __init__.py
-│   │   └── spark_processor.py          # PySpark and local Window trajectory processor
+│   │   └── spark_processor.py                 # PySpark and local Window trajectory processor
 │   ├── validation/
 │   │   ├── __init__.py
-│   │   └── validate_gps_data.py        # Streaming data quality & kinematic validation engine
+│   │   └── validate_gps_data.py               # Streaming data quality & kinematic validation engine
 │   ├── visualization/
 │   │   ├── __init__.py
-│   │   └── create_kepler_map.py        # Kepler.gl JSON config and interactive HTML builder
+│   │   └── create_kepler_map.py               # Kepler.gl JSON config and interactive HTML builder
 │   └── utils/
 │       ├── __init__.py
-│       ├── geo_utils.py                # Geodesic Haversine, bearing, and projection math
-│       └── logger.py                   # Standardized structured logging
+│       ├── geo_utils.py                       # Geodesic Haversine, bearing, and projection math
+│       └── logger.py                          # Standardized structured logging
 │
 ├── sql/
 │   └── snowflake/
-│       ├── 01_create_database.sql      # Database DDL
-│       ├── 02_create_schema.sql        # Medallion schemas (RAW, STAGING, ANALYTICS)
-│       ├── 03_create_raw_table.sql     # RAW_GPS_PINGS table with audit metadata
-│       ├── 04_create_geography_points.sql # Staging table with ST_MAKEPOINT(Long, Lat)
-│       ├── 05_create_file_format.sql   # CSV_FORMAT_GEOPULSE named file format
-│       ├── 06_create_stage.sql         # GEOPULSE_RAW_STAGE internal stage
-│       ├── 07_load_gps_data.sql        # Dry-run validation and production COPY INTO
-│       └── 08_validate_loaded_data.sql # Post-load assertions & spatial intelligence queries
+│       ├── 01_create_database.sql             # Database DDL
+│       ├── 02_create_schema.sql               # Medallion schemas (RAW, STAGING, ANALYTICS)
+│       ├── 03_create_raw_table.sql            # GPS_PINGS_RAW table with audit metadata
+│       ├── 04_create_geography_points.sql     # Staging table with ST_MAKEPOINT(Long, Lat)
+│       ├── 05_create_file_format.sql          # CSV_FORMAT_GEOPULSE named file format
+│       ├── 06_create_stage.sql                # GEOPULSE_RAW_STAGE internal stage
+│       ├── 07_load_gps_data.sql               # Hardened COPY INTO and MERGE operations
+│       ├── 08_validate_loaded_data.sql        # Post-load assertions & spatial intelligence queries
+│       └── day3_setup_all.sql                 # Consolidated single-pass Day 3 setup
 │
-├── tests/                              # Python unittest test suite (23 tests)
+├── tests/                                     # Python unittest test suite (41 tests)
 │   ├── __init__.py
-│   ├── test_dbt_structure.py           # dbt project and SQL DAG validation
-│   ├── test_geo_utils.py               # Geodesic distance and coordinate math tests
-│   ├── test_gps_generation.py          # Generator schema, continuity, and reproducibility tests
-│   ├── test_gps_validation.py          # Validation engine tests (nulls, ranges, duplicates)
-│   ├── test_spark_processing.py        # PySpark / local engine window enrichment tests
-│   └── test_visualization.py           # Kepler config schema and HTML map generation tests
+│   ├── test_dbt_structure.py                  # dbt models, sources, singular tests, and DAG dependencies
+│   ├── test_geo_utils.py                      # Geodesic distance and coordinate math tests
+│   ├── test_gps_generation.py                 # Generator schema, continuity, and reproducibility tests
+│   ├── test_gps_validation.py                 # Validation engine tests (nulls, ranges, duplicates)
+│   ├── test_snowflake_day3_structure.py       # Snowflake Day 3 DDL syntax and idempotency tests
+│   ├── test_snowflake_day4_ingestion.py       # Ingestion patterns, staging MERGE, and trajectory queries
+│   ├── test_spark_processing.py               # PySpark / local engine window enrichment tests
+│   └── test_visualization.py                  # Kepler config schema and HTML map generation tests
 │
 └── visualizations/
-    ├── kepler_mobility_map.html        # Interactive dark-theme geospatial visualization
-    └── kepler_config.json              # Official Kepler.gl schema configuration
+    ├── kepler_config.json                     # Kepler.gl visual layer configuration
+    └── kepler_mobility_map.html               # Standalone interactive GPU-accelerated mobility map
 ```
 
 ---
 
-## 5. Installation & Environment Setup
+## 5. Dataset Specifications
 
-### 5.1 Clone Repository
-```bash
-git clone https://github.com/your-username/Geopulse-retail-mobility-analytics.git
-cd Geopulse-retail-mobility-analytics
-```
-
-### 5.2 Create Virtual Environment
-```bash
-# macOS/Linux
-python3 -m venv venv
-source venv/bin/activate
-
-# Windows (PowerShell)
-python -m venv venv
-.\venv\Scripts\Activate.ps1
-```
-
-### 5.3 Install Dependencies
-```bash
-pip install -r requirements.txt
-pip install -r requirements-dev.txt
-```
-
-### 5.4 Environment Configuration
-```bash
-Copy-Item .env.example .env   # Windows
-cp .env.example .env          # Linux/macOS
-```
+| Dataset | Presets | Records | Devices | Duration | Intended Use |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| **Sample Dataset** | `--preset sample` | **1,846** | 15 | 0.5 Hours | Rapid testing & CI/CD pipeline |
+| **Standard Dataset** | `--preset standard` | **48,879** | 100 | 4.0 Hours | Production benchmark & Snowflake loading |
+| **Large Benchmark** | `--devices 250 --target-records 250000` | **250,000** | 246 | 8.0 Hours | Scalability testing & Spark performance |
 
 ---
 
@@ -243,7 +243,7 @@ python src/visualization/create_kepler_map.py --file data/sample/sample_gps_ping
 - Or upload `data/sample/sample_gps_pings.csv` together with `visualizations/kepler_config.json` to [https://kepler.gl/demo](https://kepler.gl/demo).
 
 ### 6.5 Snowflake Ingestion & Spatial Analytics (Day 4)
-Execute Day 4 data ingestion and spatial analytics verification:
+Execute Day 4 automated data ingestion and spatial analytics verification:
 
 ```bash
 # Automated ingestion into RAW and MERGE into STAGING:
@@ -251,12 +251,15 @@ python scripts/ingest_and_validate_day4.py
 ```
 For complete SQL execution instructions and DDL architecture, see [`docs/snowflake_setup.md`](docs/snowflake_setup.md).
 
-### 6.6 dbt Project Transformation
-Once Snowflake credentials are configured:
+### 6.6 dbt Project Transformation & Testing (Day 5)
+Validate, compile, and execute the dbt transformation DAG:
 
 ```bash
+# Parse dbt project and validate models, sources, and tests:
+dbt parse --project-dir dbt_geopulse --profiles-dir dbt_geopulse
+
+# Execute transformations and run data-quality tests against Snowflake:
 cd dbt_geopulse
-dbt debug
 dbt run
 dbt test
 ```
@@ -265,7 +268,7 @@ dbt test
 
 ## 7. Running the Test Suite
 
-Execute the complete 34-test unit test suite using Python's native test runner:
+Execute the complete 42-test unit test suite using Python's native test runner:
 
 ```bash
 python -m unittest discover -s tests -p "test_*.py" -v
@@ -282,9 +285,9 @@ python -m unittest discover -s tests -p "test_*.py" -v
 | **Kinematic Plausibility** | Speed threshold $\le 45\text{ m/s}$ | Mean walking speed $1.22\text{ m/s}$ | **PASS (100%)** |
 | **Trajectory Processing Pipeline** | Window lag attributes & deduplication | Enriched `PingSequence`, `CalculatedSpeed_mps` (Native PySpark 3.5.1 on Adoptium OpenJDK 17) | **PASS (100%)** |
 | **Snowflake SQL Suite (Day 3/4)** | DDL & Ingestion for DB, RAW, STAGING & GEOGRAPHY | Hardened with `IF NOT EXISTS`; `ST_MAKEPOINT(Long, Lat)` | **PASS (100%)** |
-| **Snowflake Ingestion Pipeline** | Automated COPY INTO & MERGE pipeline implementation | Pipeline scripts implemented & tested; live execution staged | **READY** |
-| **dbt Architecture** | Staging, intermediate, and marts DAG | Verified model lineage and schema tests | **READY** |
+| **Snowflake Ingestion Pipeline** | Live automated COPY INTO & MERGE | **48,879 records in RAW and 48,879 in STAGING** (0 errors, 100 devices) | **LIVE VERIFIED** |
+| **dbt Architecture** | Staging, intermediate, and marts DAG | 4 models, 5 singular SQL tests, generic schema tests | **PASS (100%)** |
 | **Kepler.gl Map** | Interactive visualization & timeline scrubber | Generated 679 KB standalone HTML map (3,000 pings) | **PASS (100%)** |
-| **Automated Unit Tests** | Unittest test pass rate | **34 passed, 0 failed, 0 errors** | **PASS (100%)** |
+| **Automated Unit Tests** | Unittest test pass rate | **42 passed, 0 failed, 0 errors** | **PASS (100%)** |
 
-For the full detailed verification audit, see [`reports/week1_verification_report.md`](reports/week1_verification_report.md).
+For the full detailed technical audit, see [`reports/geopulse_week1_master_technical_delivery_report.md`](reports/geopulse_week1_master_technical_delivery_report.md).

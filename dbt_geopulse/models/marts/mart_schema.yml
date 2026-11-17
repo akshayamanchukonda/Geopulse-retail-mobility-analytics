@@ -29,3 +29,44 @@ models:
         description: "Boolean flag marking speed jumps above 45 m/s"
         tests:
           - not_null
+
+  - name: mart_retail_poi_dwell
+    description: "Daily aggregated retail point-of-interest dwell, visitor counts, and mobility metrics"
+    columns:
+      - name: poi_daily_sk
+        description: "Surrogate primary key MD5(nearest_poi_id + observation_date)"
+        tests:
+          - unique
+          - not_null
+      - name: nearest_poi_id
+        description: "Point of Interest identifier"
+        tests:
+          - not_null
+      - name: observation_date
+        description: "Calendar date of observation"
+        tests:
+          - not_null
+      - name: total_pings
+        description: "Total number of GPS pings captured near POI"
+        tests:
+          - not_null
+      - name: unique_devices
+        description: "Count of unique device IDs observed near POI"
+        tests:
+          - not_null
+      - name: retail_visit_pings
+        description: "Count of pings classified as active retail visits"
+        tests:
+          - not_null
+      - name: unique_visitors
+        description: "Count of distinct visitors who dwelled at the POI"
+      - name: avg_dwell_time_sec
+        description: "Average dwell duration in seconds"
+      - name: max_dwell_time_sec
+        description: "Maximum single dwell duration recorded in seconds"
+      - name: total_dwell_time_sec
+        description: "Cumulative dwell duration across all pings in seconds"
+      - name: avg_speed_mps
+        description: "Average calculated speed of visitors in meters per second"
+      - name: dbt_updated_at
+        description: "Timestamp of dbt execution"

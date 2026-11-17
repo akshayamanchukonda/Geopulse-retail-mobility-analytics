@@ -1,0 +1,35 @@
+# Example dbt Profiles Configuration for GeoPulse Snowflake Project
+# Usage:
+# 1. Copy this file to profiles.yml:
+#    cp profiles.yml.example profiles.yml
+# 2. Configure your credentials via environment variables or directly in profiles.yml
+#    (profiles.yml is gitignored to prevent accidental credential leakage).
+
+geopulse:
+  target: dev
+  outputs:
+    dev:
+      type: snowflake
+      account: "{{ env_var('SNOWFLAKE_ACCOUNT', 'your_account_identifier') }}"
+      user: "{{ env_var('SNOWFLAKE_USER', 'your_username') }}"
+      password: "{{ env_var('SNOWFLAKE_PASSWORD', '') }}"
+      role: "{{ env_var('SNOWFLAKE_ROLE', 'ACCOUNTADMIN') }}"
+      warehouse: "{{ env_var('SNOWFLAKE_WAREHOUSE', 'COMPUTE_WH') }}"
+      database: "{{ env_var('SNOWFLAKE_DATABASE', 'GEOPULSE_DB') }}"
+      schema: "{{ env_var('SNOWFLAKE_SCHEMA_ANALYTICS', 'ANALYTICS') }}"
+      threads: 4
+      client_session_keep_alive: False
+      # For browser SSO login, uncomment:
+      # authenticator: externalbrowser
+
+    prod:
+      type: snowflake
+      account: "{{ env_var('SNOWFLAKE_ACCOUNT', 'your_account_identifier') }}"
+      user: "{{ env_var('SNOWFLAKE_USER', 'your_service_account') }}"
+      password: "{{ env_var('SNOWFLAKE_PASSWORD', '') }}"
+      role: "{{ env_var('SNOWFLAKE_ROLE', 'SYSADMIN') }}"
+      warehouse: "{{ env_var('SNOWFLAKE_WAREHOUSE', 'COMPUTE_WH') }}"
+      database: "{{ env_var('SNOWFLAKE_DATABASE', 'GEOPULSE_DB') }}"
+      schema: "{{ env_var('SNOWFLAKE_SCHEMA_ANALYTICS', 'ANALYTICS') }}"
+      threads: 8
+      client_session_keep_alive: False

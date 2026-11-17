@@ -24,7 +24,7 @@ import sys
 import csv
 import getpass
 from pathlib import Path
-from typing import Dict, Any, List, Tuple
+from typing import Dict, Any, List, Tuple, Optional
 
 try:
     import snowflake.connector
@@ -181,6 +181,84 @@ def get_snowflake_connection():
         return None
 
 
+def check_staged_file_exists(staged_files: List[str], target_pattern: str = "gps_telemetry_standard.csv") -> Tuple[bool, Optional[str]]:
+    """
+    Checks if a matching file already exists in Snowflake stage file listing.
+    Prefers .csv.gz if present, else .csv.
+    """
+    gz_match = None
+    csv_match = None
+    for f in staged_files:
+        if target_pattern + ".gz" in f:
+            gz_match = f
+            break
+        elif target_pattern in f:
+            csv_match = f
+
+    if gz_match:
+        return True, gz_match
+    if csv_match:
+        return True, csv_match
+    return False, None
+
+
+def verify_validation_errors(errors: List[Any]) -> None:
+    """
+    Evaluates pre-load validation results.
+    Raises RuntimeError if any parsing errors were detected.
+    """
+    if errors:
+        msg = f"Pre-load validation detected {len(errors)} parsing errors in staged file. Production COPY aborted."
+        print(f"\n[ERROR] {msg}", file=sys.stderr)
+        for err in errors[:5]:
+            print(f"        Validation Error: {err}", file=sys.stderr)
+        raise RuntimeError(msg)
+
+
+def parse_copy_results(copy_res: List[Tuple]) -> Dict[str, Any]:
+    """
+    Parses and audits Snowflake COPY INTO result rows.
+    Validates loaded and rejected row counts under ON_ERROR = 'ABORT_STATEMENT'.
+    """
+    total_loaded = 0
+    total_parsed = 0
+    total_errors = 0
+    status = "NO_FILES"
+
+    for cr in copy_res:
+        file_name = str(cr[0])
+        status = str(cr[1])
+        # Handle Snowflake COPY INTO result column variations:
+        # Standard: [file, status, rows_parsed, rows_loaded, error_limit, errors_seen, ...]
+        if len(cr) >= 6:
+            rows_parsed = int(cr[2])
+            rows_loaded = int(cr[3])
+            errors_seen = int(cr[5])
+        elif len(cr) >= 5:
+            rows_loaded = int(cr[2])
+            rows_parsed = int(cr[3])
+            errors_seen = int(cr[4])
+        else:
+            rows_loaded = int(cr[2]) if len(cr) > 2 else 0
+            rows_parsed = rows_loaded
+            errors_seen = 0
+
+        print(f"           File: {file_name}, Status: {status}, Loaded Rows: {rows_loaded:,}, Parsed: {rows_parsed:,}, Errors: {errors_seen}")
+        total_loaded += rows_loaded
+        total_parsed += rows_parsed
+        total_errors += errors_seen
+
+    if total_errors > 0:
+        raise RuntimeError(f"Production COPY encountered {total_errors} errors. Production load aborted under ABORT_STATEMENT.")
+
+    return {
+        "copy_status": status,
+        "rows_loaded": total_loaded,
+        "rows_parsed": total_parsed,
+        "errors_seen": total_errors,
+    }
+
+
 def execute_ingestion(conn, csv_path: Path) -> Dict[str, Any]:
     cur = conn.cursor()
     ingestion_results: Dict[str, Any] = {}
@@ -195,50 +273,59 @@ def execute_ingestion(conn, csv_path: Path) -> Dict[str, Any]:
         pre_count = cur.fetchone()[0]
         print(f"  [STEP 1] Pre-Ingestion Row Count in RAW.GPS_PINGS_RAW: {pre_count:,}")
 
-        # 2. Upload CSV to internal stage
-        abs_path = str(csv_path.resolve()).replace("\\", "/")
-        put_sql = f"PUT file://{abs_path} @GEOPULSE_DB.RAW.GEOPULSE_RAW_STAGE AUTO_COMPRESS=TRUE OVERWRITE=FALSE;"
-        print(f"  [STEP 2] Uploading CSV to stage @GEOPULSE_DB.RAW.GEOPULSE_RAW_STAGE...")
-        cur.execute(put_sql)
-        put_rows = cur.fetchall()
-        for r in put_rows:
-            print(f"           Source: {r[0]}, Target: {r[1]}, Status: {r[6] if len(r) > 6 else r[-1]}")
+        # 2. Inspect stage and reuse existing staged file if present
+        print(f"  [STEP 2] Inspecting stage @GEOPULSE_DB.RAW.GEOPULSE_RAW_STAGE for existing files...")
+        cur.execute("LIST @GEOPULSE_DB.RAW.GEOPULSE_RAW_STAGE;")
+        staged_rows = cur.fetchall()
+        staged_files = [str(r[0]) for r in staged_rows]
+        exists, existing_file = check_staged_file_exists(staged_files, "gps_telemetry_standard.csv")
 
-        # 3. Dry-run validation
-        print(f"  [STEP 3] Executing COPY INTO Pre-load Validation (Dry Run)...")
+        if exists:
+            print(f"           Found existing staged file: {existing_file}")
+            print(f"           Reusing existing staged file in internal stage (skipping duplicate upload).")
+            ingestion_results["stage_action"] = "reused_existing"
+            ingestion_results["staged_file"] = existing_file
+        else:
+            abs_path = str(csv_path.resolve()).replace("\\", "/")
+            put_sql = f"PUT file://{abs_path} @GEOPULSE_DB.RAW.GEOPULSE_RAW_STAGE AUTO_COMPRESS=TRUE OVERWRITE=FALSE;"
+            print(f"           Uploading CSV to stage @GEOPULSE_DB.RAW.GEOPULSE_RAW_STAGE...")
+            cur.execute(put_sql)
+            put_rows = cur.fetchall()
+            for r in put_rows:
+                print(f"           Source: {r[0]}, Target: {r[1]}, Status: {r[6] if len(r) > 6 else r[-1]}")
+            ingestion_results["stage_action"] = "uploaded_new"
+            ingestion_results["staged_file"] = put_rows[0][1] if put_rows else "gps_telemetry_standard.csv.gz"
+
+        # 3. Pre-load validation using session-scoped temporary table
+        print(f"  [STEP 3] Executing Pre-load Validation (Dry Run via Temporary Table)...")
+        create_val_tmp_sql = """
+        CREATE OR REPLACE TEMPORARY TABLE GEOPULSE_DB.RAW.GPS_PINGS_VALIDATION_TMP (
+            DEVICE_ID           VARCHAR(100),
+            LATITUDE            FLOAT,
+            LONGITUDE           FLOAT,
+            PING_TIMESTAMP      TIMESTAMP_NTZ,
+            HORIZONTAL_ACCURACY FLOAT,
+            SPEED_MPS           FLOAT,
+            HEADING             FLOAT,
+            MOVEMENT_STATE      VARCHAR(32),
+            NEAREST_POI         VARCHAR(64),
+            DWELL_TIME_SEC      INTEGER
+        );
+        """
+        cur.execute(create_val_tmp_sql)
+
         copy_validate_sql = """
-        COPY INTO GEOPULSE_DB.RAW.GPS_PINGS_RAW (
-            DEVICE_ID, LATITUDE, LONGITUDE, PING_TIMESTAMP, LOCATION,
-            HORIZONTAL_ACCURACY, SPEED_MPS, HEADING, MOVEMENT_STATE,
-            NEAREST_POI, DWELL_TIME_SEC, _SOURCE_FILE, _ROW_NUMBER
-        )
-        FROM (
-            SELECT
-                t.$1::VARCHAR(100),
-                t.$2::FLOAT,
-                t.$3::FLOAT,
-                t.$4::TIMESTAMP_NTZ,
-                ST_MAKEPOINT(t.$3::FLOAT, t.$2::FLOAT),
-                t.$5::FLOAT,
-                t.$6::FLOAT,
-                t.$7::FLOAT,
-                t.$8::VARCHAR(32),
-                t.$9::VARCHAR(64),
-                t.$10::INTEGER,
-                METADATA$FILENAME,
-                METADATA$FILE_ROW_NUMBER
-            FROM @GEOPULSE_DB.RAW.GEOPULSE_RAW_STAGE t
-        )
+        COPY INTO GEOPULSE_DB.RAW.GPS_PINGS_VALIDATION_TMP
+        FROM @GEOPULSE_DB.RAW.GEOPULSE_RAW_STAGE
         FILE_FORMAT = (FORMAT_NAME = 'GEOPULSE_DB.RAW.CSV_FORMAT_GEOPULSE')
         PATTERN = '.*gps_telemetry_standard[.]csv([.]gz)?'
         VALIDATION_MODE = 'RETURN_ERRORS';
         """
         cur.execute(copy_validate_sql)
         errors = cur.fetchall()
-        if errors:
-            print(f"[WARNING] Validation detected {len(errors)} parsing errors in staged file.", file=sys.stderr)
-        else:
-            print("           Validation Mode RETURN_ERRORS: 0 errors detected. Data is clean.")
+        verify_validation_errors(errors)
+        print("           Validation Mode RETURN_ERRORS: 0 errors detected. Data schema & format verified.")
+        ingestion_results["validation_errors"] = 0
 
         # 4. Production Bulk Ingestion
         print(f"  [STEP 4] Executing Production Bulk Load (COPY INTO RAW.GPS_PINGS_RAW)...")
@@ -267,20 +354,30 @@ def execute_ingestion(conn, csv_path: Path) -> Dict[str, Any]:
         )
         FILE_FORMAT = (FORMAT_NAME = 'GEOPULSE_DB.RAW.CSV_FORMAT_GEOPULSE')
         PATTERN = '.*gps_telemetry_standard[.]csv([.]gz)?'
-        ON_ERROR = 'CONTINUE'
+        ON_ERROR = 'ABORT_STATEMENT'
         PURGE = FALSE;
         """
         cur.execute(copy_sql)
         copy_res = cur.fetchall()
-        for cr in copy_res:
-            print(f"           File: {cr[0]}, Status: {cr[1]}, Loaded Rows: {cr[2]:,}, Parsed: {cr[3]:,}, Errors: {cr[4]}")
-            ingestion_results["copy_status"] = cr[1]
-            ingestion_results["rows_loaded"] = cr[2]
-            ingestion_results["rows_parsed"] = cr[3]
-            ingestion_results["errors_seen"] = cr[4]
+        copy_audit = parse_copy_results(copy_res)
+        ingestion_results.update(copy_audit)
 
-        # 5. Staging Merge
-        print(f"  [STEP 5] Executing Spatial Transformation MERGE into STAGING.GPS_PINGS_STAGING...")
+        # 5. Staging Merge & Deduplication
+        print(f"  [STEP 5] Checking Source Uniqueness and Executing Staging MERGE...")
+        cur.execute("""
+        SELECT
+            COUNT(*) AS total_raw_valid,
+            COUNT(DISTINCT DEVICE_ID, PING_TIMESTAMP) AS distinct_keys
+        FROM GEOPULSE_DB.RAW.GPS_PINGS_RAW
+        WHERE LATITUDE BETWEEN -90.0 AND 90.0
+          AND LONGITUDE BETWEEN -180.0 AND 180.0
+          AND DEVICE_ID IS NOT NULL
+          AND PING_TIMESTAMP IS NOT NULL;
+        """)
+        uniq_check = cur.fetchone()
+        if uniq_check:
+            print(f"           Source Quality: {uniq_check[1]:,} distinct keys out of {uniq_check[0]:,} valid records.")
+
         merge_sql = """
         MERGE INTO GEOPULSE_DB.STAGING.GPS_PINGS_STAGING AS target
         USING (
@@ -317,6 +414,20 @@ def execute_ingestion(conn, csv_path: Path) -> Dict[str, Any]:
         if merge_res:
             print(f"           Staging Merge: {merge_res[0][0]:,} rows inserted into STAGING layer.")
             ingestion_results["staging_inserted"] = merge_res[0][0]
+
+        # Verify zero duplicates in staging
+        cur.execute("""
+        SELECT COUNT(*) FROM (
+            SELECT DEVICE_ID, PING_TIMESTAMP
+            FROM GEOPULSE_DB.STAGING.GPS_PINGS_STAGING
+            GROUP BY DEVICE_ID, PING_TIMESTAMP
+            HAVING COUNT(*) > 1
+        );
+        """)
+        dup_count = cur.fetchone()[0]
+        if dup_count > 0:
+            raise RuntimeError(f"Duplicate records detected in STAGING after MERGE: {dup_count} duplicate keys.")
+        print(f"           Staging Uniqueness Verified: 0 duplicate keys in STAGING layer.")
 
         return ingestion_results
     finally:
@@ -401,12 +512,20 @@ def independent_validation(conn, expected_count: int) -> Dict[str, Any]:
         for dev, ts, state, dwell, dist in sample_geofence:
             print(f"            - Device: {dev}, Time: {ts}, State: {state}, Distance: {dist}m, Dwell: {dwell}s")
 
-        # 5. Spatial trajectory reconstruction: ST_MAKELINE
-        print("  [CHECK 5] Spatial Trajectory LineString Construction (ST_MAKELINE)...")
+        # 5. Spatial trajectory reconstruction: GeoJSON LineString
+        print("  [CHECK 5] Spatial Trajectory LineString Construction (GeoJSON / TRY_TO_GEOGRAPHY)...")
         cur.execute("""
         SELECT
             DEVICE_ID, COUNT(*) AS PINGS,
-            ST_ASTEXT(ST_MAKELINE(ARRAY_AGG(LOCATION) WITHIN GROUP (ORDER BY PING_TIMESTAMP ASC))) AS LINE_WKT
+            ST_ASTEXT(
+                TRY_TO_GEOGRAPHY(
+                    OBJECT_CONSTRUCT(
+                        'type', 'LineString',
+                        'coordinates', ARRAY_AGG(ARRAY_CONSTRUCT(LONGITUDE, LATITUDE))
+                                        WITHIN GROUP (ORDER BY PING_TIMESTAMP ASC)
+                    )
+                )
+            ) AS LINE_WKT
         FROM GEOPULSE_DB.STAGING.GPS_PINGS_STAGING
         GROUP BY DEVICE_ID
         HAVING COUNT(*) >= 10
@@ -417,10 +536,13 @@ def independent_validation(conn, expected_count: int) -> Dict[str, Any]:
             wkt_snippet = wkt[:75] + "..." if len(wkt) > 75 else wkt
             print(f"            - Device: {dev} ({pings} pings) -> {wkt_snippet}")
 
+        val_report["trajectories_count"] = len(trajectories)
         val_report["all_validations_passed"] = (
             val_report.get("RAW.GPS_PINGS_RAW_count", 0) == expected_count
             and val_report["null_assertions_pass"]
             and val_report["duplicates"] == 0
+            and len(trajectories) > 0
+            and all(t[2] is not None and str(t[2]).startswith("LINESTRING") for t in trajectories)
         )
         return val_report
 

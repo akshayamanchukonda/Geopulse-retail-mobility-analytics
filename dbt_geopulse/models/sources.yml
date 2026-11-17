@@ -7,7 +7,7 @@ sources:
     schema: "{{ env_var('SNOWFLAKE_SCHEMA_RAW', 'RAW') }}"
     tables:
       - name: RAW_GPS_PINGS
-        description: "Raw landed mobile device GPS pings loaded from Snowflake stage"
+        description: "Compatibility view for raw GPS pings loaded from Snowflake stage"
         columns:
           - name: DEVICE_ID
             description: "Pseudonymous mobile device identifier"
@@ -37,3 +37,47 @@ sources:
             description: "Closest retail Point of Interest code"
           - name: DWELL_TIME_SEC
             description: "Cumulative dwell duration in seconds"
+          - name: _INGESTED_AT
+            description: "Ingestion timestamp metadata from Snowflake landing"
+          - name: _SOURCE_FILE
+            description: "Source staged file name metadata"
+
+      - name: GPS_PINGS_RAW
+        description: "Production landed raw GPS telemetry table loaded via COPY INTO from GEOPULSE_RAW_STAGE"
+        columns:
+          - name: DEVICE_ID
+            description: "Pseudonymous mobile device identifier"
+            tests:
+              - not_null
+          - name: LATITUDE
+            description: "WGS-84 latitude coordinate in decimal degrees"
+            tests:
+              - not_null
+          - name: LONGITUDE
+            description: "WGS-84 longitude coordinate in decimal degrees"
+            tests:
+              - not_null
+          - name: PING_TIMESTAMP
+            description: "Observation UTC timestamp"
+            tests:
+              - not_null
+          - name: LOCATION
+            description: "Native Snowflake GEOGRAPHY Point constructed via ST_MAKEPOINT(LONGITUDE, LATITUDE)"
+            tests:
+              - not_null
+          - name: HORIZONTAL_ACCURACY_M
+            description: "GPS horizontal dilution / accuracy estimate in meters"
+          - name: SPEED_MPS
+            description: "Reported device speed in meters per second"
+          - name: BEARING_DEG
+            description: "Compass heading azimuth in degrees (0 - 360)"
+          - name: MOVEMENT_STATE
+            description: "Device activity classification (DWELLING, WALKING, TRANSITING)"
+          - name: NEAREST_POI_ID
+            description: "Identifier of nearest retail Point of Interest"
+          - name: DWELL_TIME_SEC
+            description: "Cumulative stationary dwell duration in seconds"
+          - name: LOAD_TIMESTAMP
+            description: "Snowflake metadata timestamp when the record was copied"
+          - name: RECORD_HASH
+            description: "SHA-256 fingerprint of device_id and ping_timestamp for idempotent deduplication"

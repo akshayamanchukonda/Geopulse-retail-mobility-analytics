@@ -22,20 +22,25 @@ windowed_trajectory AS (
         movement_state,
         nearest_poi_id,
         dwell_time_sec,
-        
+
         -- Window lag calculations partitioned by device ordered by timestamp
-        LAG(location_geo, 1) OVER (
-            PARTITION BY device_id 
+        LAG(longitude, 1) OVER (
+            PARTITION BY device_id
             ORDER BY observed_at ASC
-        ) AS prev_location_geo,
-        
+        ) AS prev_longitude,
+
+        LAG(latitude, 1) OVER (
+            PARTITION BY device_id
+            ORDER BY observed_at ASC
+        ) AS prev_latitude,
+
         LAG(observed_at, 1) OVER (
-            PARTITION BY device_id 
+            PARTITION BY device_id
             ORDER BY observed_at ASC
         ) AS prev_observed_at,
-        
+
         ROW_NUMBER() OVER (
-            PARTITION BY device_id 
+            PARTITION BY device_id
             ORDER BY observed_at ASC
         ) AS ping_sequence_number
     FROM staged_pings
@@ -58,13 +63,15 @@ calculated_metrics AS (
         dwell_time_sec,
         ping_sequence_number,
         prev_observed_at,
-        
+
         -- Temporal interval between pings
         DATEDIFF('SECOND', prev_observed_at, observed_at) AS time_since_prev_ping_sec,
-        
+
         -- Spatial distance between consecutive points in meters using Snowflake ST_DISTANCE
+        -- Constructed with strict Longitude-first parameter ordering: ST_MAKEPOINT(Long, Lat)
         CASE
-            WHEN prev_location_geo IS NOT NULL THEN ST_DISTANCE(prev_location_geo, location_geo)
+            WHEN prev_longitude IS NOT NULL AND prev_latitude IS NOT NULL
+                THEN ST_DISTANCE(ST_MAKEPOINT(prev_longitude, prev_latitude), location_geo)
             ELSE 0.0
         END AS step_distance_meters
     FROM windowed_trajectory
@@ -93,8 +100,8 @@ SELECT
     dwell_time_sec,
     ping_sequence_number,
     -- Flag unexpected jumps (> 45 m/s)
-    CASE 
-        WHEN time_since_prev_ping_sec > 0 AND (step_distance_meters / time_since_prev_ping_sec) > 45.0 THEN TRUE 
-        ELSE FALSE 
+    CASE
+        WHEN time_since_prev_ping_sec > 0 AND (step_distance_meters / time_since_prev_ping_sec) > 45.0 THEN TRUE
+        ELSE FALSE
     END AS is_kinematic_anomaly
 FROM calculated_metrics

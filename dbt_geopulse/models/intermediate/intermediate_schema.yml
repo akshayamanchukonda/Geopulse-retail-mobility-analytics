@@ -1,0 +1,30 @@
+version: 2
+
+models:
+  - name: int_device_movement
+    description: "Intermediate window-lagged trajectory model calculating step distances, elapsed intervals, and kinematic speeds"
+    columns:
+      - name: device_id
+        description: "Pseudonymous device identifier"
+        tests:
+          - not_null
+      - name: observed_at
+        description: "UTC observation timestamp"
+        tests:
+          - not_null
+      - name: location_geo
+        description: "Snowflake GEOGRAPHY point object"
+        tests:
+          - not_null
+      - name: step_distance_meters
+        description: "Great-circle distance in meters from previous ping calculated via ST_DISTANCE"
+        tests:
+          - not_null
+      - name: ping_sequence_number
+        description: "Chronological sequence index of the ping within device trajectory"
+        tests:
+          - not_null
+      - name: is_kinematic_anomaly
+        description: "Boolean flag identifying impossible speed jumps (> 45 m/s)"
+        tests:
+          - not_null

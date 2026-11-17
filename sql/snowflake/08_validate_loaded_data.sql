@@ -73,15 +73,22 @@ ORDER BY p.PING_TIMESTAMP
 LIMIT 20;
 
 -- ------------------------------------------------------------------------------
--- 5. Spatial Trajectory Reconstruction: ST_MAKELINE
--- Aggregates sequential points into LineStrings for device paths
+-- 5. Spatial Trajectory Reconstruction
+-- Constructs native GEOGRAPHY LineStrings from ordered (Longitude, Latitude) points.
+-- Uses OBJECT_CONSTRUCT GeoJSON pattern to avoid unsupported ARRAY_AGG(GEOGRAPHY).
 -- ------------------------------------------------------------------------------
 SELECT
     DEVICE_ID,
     COUNT(*) AS TOTAL_PINGS,
     MIN(PING_TIMESTAMP) AS JOURNEY_START,
     MAX(PING_TIMESTAMP) AS JOURNEY_END,
-    ST_MAKELINE(ARRAY_AGG(LOCATION) WITHIN GROUP (ORDER BY PING_TIMESTAMP ASC)) AS TRAJECTORY_LINE
+    TRY_TO_GEOGRAPHY(
+        OBJECT_CONSTRUCT(
+            'type', 'LineString',
+            'coordinates', ARRAY_AGG(ARRAY_CONSTRUCT(LONGITUDE, LATITUDE))
+                            WITHIN GROUP (ORDER BY PING_TIMESTAMP ASC)
+        )
+    ) AS TRAJECTORY_LINE
 FROM GEOPULSE_DB.STAGING.GPS_PINGS_STAGING
 GROUP BY DEVICE_ID
 HAVING COUNT(*) >= 5

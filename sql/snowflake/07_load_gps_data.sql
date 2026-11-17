@@ -14,42 +14,27 @@ USE DATABASE GEOPULSE_DB;
 USE SCHEMA RAW;
 
 -- ------------------------------------------------------------------------------
--- Step 1: Pre-Load Validation (Dry Run)
--- Validates staged file without modifying target table.
+-- Step 1: Pre-Load Validation (Dry Run via Temporary Table)
+-- Validates staged file schema and format without modifying target table.
 -- Returns parsing errors if malformed data exists.
+-- Session-scoped temporary table enables direct COPY validation,
+-- resolving Snowflake error 002302 (transformation queries do not support VALIDATION_MODE).
 -- ------------------------------------------------------------------------------
-COPY INTO GEOPULSE_DB.RAW.GPS_PINGS_RAW (
-    DEVICE_ID,
-    LATITUDE,
-    LONGITUDE,
-    PING_TIMESTAMP,
-    LOCATION,
-    HORIZONTAL_ACCURACY,
-    SPEED_MPS,
-    HEADING,
-    MOVEMENT_STATE,
-    NEAREST_POI,
-    DWELL_TIME_SEC,
-    _SOURCE_FILE,
-    _ROW_NUMBER
-)
-FROM (
-    SELECT
-        t.$1::VARCHAR(100),
-        t.$2::FLOAT,
-        t.$3::FLOAT,
-        t.$4::TIMESTAMP_NTZ,
-        ST_MAKEPOINT(t.$3::FLOAT, t.$2::FLOAT), -- Longitude ($3) first, Latitude ($2) second
-        t.$5::FLOAT,
-        t.$6::FLOAT,
-        t.$7::FLOAT,
-        t.$8::VARCHAR(32),
-        t.$9::VARCHAR(64),
-        t.$10::INTEGER,
-        METADATA$FILENAME,
-        METADATA$FILE_ROW_NUMBER
-    FROM @GEOPULSE_DB.RAW.GEOPULSE_RAW_STAGE t
-)
+CREATE OR REPLACE TEMPORARY TABLE GEOPULSE_DB.RAW.GPS_PINGS_VALIDATION_TMP (
+    DEVICE_ID           VARCHAR(100),
+    LATITUDE            FLOAT,
+    LONGITUDE           FLOAT,
+    PING_TIMESTAMP      TIMESTAMP_NTZ,
+    HORIZONTAL_ACCURACY FLOAT,
+    SPEED_MPS           FLOAT,
+    HEADING             FLOAT,
+    MOVEMENT_STATE      VARCHAR(32),
+    NEAREST_POI         VARCHAR(64),
+    DWELL_TIME_SEC      INTEGER
+);
+
+COPY INTO GEOPULSE_DB.RAW.GPS_PINGS_VALIDATION_TMP
+FROM @GEOPULSE_DB.RAW.GEOPULSE_RAW_STAGE
 FILE_FORMAT = (FORMAT_NAME = 'GEOPULSE_DB.RAW.CSV_FORMAT_GEOPULSE')
 PATTERN = '.*gps_telemetry_standard[.]csv([.]gz)?'
 VALIDATION_MODE = 'RETURN_ERRORS';
@@ -57,6 +42,7 @@ VALIDATION_MODE = 'RETURN_ERRORS';
 -- ------------------------------------------------------------------------------
 -- Step 2: Production Bulk Load
 -- Ingests standard dataset into RAW landing table with audit lineage.
+-- Executes only after pre-load validation passes with 0 errors.
 -- ------------------------------------------------------------------------------
 COPY INTO GEOPULSE_DB.RAW.GPS_PINGS_RAW (
     DEVICE_ID,
@@ -92,7 +78,7 @@ FROM (
 )
 FILE_FORMAT = (FORMAT_NAME = 'GEOPULSE_DB.RAW.CSV_FORMAT_GEOPULSE')
 PATTERN = '.*gps_telemetry_standard[.]csv([.]gz)?'
-ON_ERROR = 'CONTINUE'
+ON_ERROR = 'ABORT_STATEMENT'
 PURGE = FALSE;
 
 -- ------------------------------------------------------------------------------

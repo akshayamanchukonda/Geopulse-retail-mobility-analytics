@@ -32,4 +32,5 @@ models:
         description: "Categorical movement activity"
         tests:
           - accepted_values:
-              values: ['DWELLING', 'WALKING', 'TRANSITING', 'UNKNOWN']
+              arguments:
+                values: ['DWELLING', 'WALKING', 'TRANSITING', 'UNKNOWN']
