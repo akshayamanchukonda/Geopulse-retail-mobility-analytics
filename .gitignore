@@ -104,8 +104,13 @@ data/processed/*
 
 # Backup and Temporary Files
 *.bak
+*.backup
 *.tmp
 *~
+
+# Apache Ivy & Sedona Dependency Cache
+.ivy_cache/
+.ivy2/
 
 # dbt Build Artifacts & Credentials
 dbt_geopulse/target/
