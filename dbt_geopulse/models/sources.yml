@@ -81,3 +81,51 @@ sources:
             description: "Snowflake metadata timestamp when the record was copied"
           - name: RECORD_HASH
             description: "SHA-256 fingerprint of device_id and ping_timestamp for idempotent deduplication"
+
+      - name: RAW_GPS_CATCHMENT_MATCHES
+        description: "Compatibility view for raw GPS catchment spatial join matches"
+        columns:
+          - name: DEVICE_ID
+            description: "Pseudonymous mobile device identifier"
+            tests:
+              - not_null
+          - name: TIMESTAMP
+            description: "Observation UTC timestamp"
+            tests:
+              - not_null
+          - name: MATCHED_POI_ID
+            description: "Identifier of matched retail store"
+            tests:
+              - not_null
+          - name: MATCHED_POI_NAME
+            description: "Name of matched retail store"
+            tests:
+              - not_null
+          - name: DISTANCE_TO_STORE_METERS
+            description: "Metric distance from device ping to retail store centroid"
+            tests:
+              - not_null
+          - name: IS_INSIDE_STORE_GEOFENCE
+            description: "Flag indicating whether device is inside the physical store geofence"
+            tests:
+              - not_null
+
+      - name: GPS_CATCHMENT_MATCHES_RAW
+        description: "Production landed raw GPS catchment spatial join matches loaded from Snowflake internal stage"
+        columns:
+          - name: DEVICE_ID
+            description: "Pseudonymous mobile device identifier"
+            tests:
+              - not_null
+          - name: PING_TIMESTAMP
+            description: "Observation UTC timestamp"
+            tests:
+              - not_null
+          - name: MATCHED_POI_ID
+            description: "Identifier of matched retail store"
+            tests:
+              - not_null
+          - name: MATCHED_POI_NAME
+            description: "Name of matched retail store"
+            tests:
+              - not_null

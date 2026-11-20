@@ -70,3 +70,56 @@ models:
         description: "Average calculated speed of visitors in meters per second"
       - name: dbt_updated_at
         description: "Timestamp of dbt execution"
+
+  - name: mart_hourly_store_visitors
+    description: "Hourly unique retail visitor counts and spatial mobility metrics aggregated per store catchment"
+    columns:
+      - name: store_hourly_sk
+        description: "Surrogate primary key MD5(store_id + visit_date + visit_hour)"
+        tests:
+          - unique
+          - not_null
+      - name: store_id
+        description: "Retail store Point of Interest identifier"
+        tests:
+          - not_null
+      - name: store_name
+        description: "Retail store trade name"
+        tests:
+          - not_null
+      - name: store_category
+        description: "Commercial retail category"
+      - name: visit_date
+        description: "Observation calendar date"
+        tests:
+          - not_null
+      - name: visit_hour
+        description: "Observation hour of the day (0-23)"
+        tests:
+          - not_null
+      - name: unique_visitors
+        description: "Count of distinct mobile devices observed in the store catchment within the hour"
+        tests:
+          - not_null
+      - name: total_catchment_pings
+        description: "Total number of GPS telemetry pings within the 500m catchment during the hour"
+        tests:
+          - not_null
+      - name: geofence_unique_visitors
+        description: "Count of distinct devices that crossed into the physical store micro-geofence"
+        tests:
+          - not_null
+      - name: geofence_pings
+        description: "Total pings within the physical store micro-geofence during the hour"
+        tests:
+          - not_null
+      - name: avg_distance_to_store_meters
+        description: "Average metric distance from device pings to store centroid"
+      - name: min_distance_to_store_meters
+        description: "Closest distance recorded between an active device and store centroid in the hour"
+      - name: avg_dwell_time_sec
+        description: "Average recorded dwell duration in seconds for visitors near the store"
+      - name: max_dwell_time_sec
+        description: "Maximum recorded dwell duration in seconds"
+      - name: dbt_updated_at
+        description: "Timestamp of dbt model materialization"
