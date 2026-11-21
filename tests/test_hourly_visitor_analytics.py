@@ -16,7 +16,12 @@ from pathlib import Path
 import pandas as pd
 
 from config.settings import PROCESSED_DATA_DIR, DBT_DIR
-from src.validation.validate_hourly_visitors import HourlyVisitorValidator
+from src.validation.validate_hourly_visitors import (
+    HourlyVisitorValidator,
+    compare_hourly_visitor_metrics,
+    safe_to_int,
+    REQUIRED_REF_COLUMNS
+)
 
 
 class TestHourlyVisitorAnalytics(unittest.TestCase):
@@ -133,6 +138,181 @@ class TestHourlyVisitorAnalytics(unittest.TestCase):
         model_names = [k.split(".")[-1] for k in manifest["nodes"].keys() if k.startswith("model.")]
         self.assertIn("stg_catchment_matches", model_names)
         self.assertIn("mart_hourly_store_visitors", model_names)
+
+    def test_actual_csv_header_names(self):
+        """Verify the physical reference CSV headers contain all required comparison columns."""
+        ref_csv = PROCESSED_DATA_DIR / "reference_hourly_visitors.csv"
+        self.assertTrue(ref_csv.exists(), f"Reference CSV missing at {ref_csv}")
+        df = pd.read_csv(ref_csv, nrows=1)
+        for col in REQUIRED_REF_COLUMNS:
+            self.assertIn(col, df.columns, f"Required column '{col}' missing from reference CSV.")
+
+    def test_safe_to_int_numeric_conversions(self):
+        """Verify safe_to_int correctly parses integers, floats, string numbers, and legitimate 0."""
+        # Standard integers
+        self.assertEqual(safe_to_int(100, "col", "rec1"), 100)
+        self.assertEqual(safe_to_int(0, "col", "rec1"), 0)
+
+        # Floats with integer values
+        self.assertEqual(safe_to_int(100.0, "col", "rec1"), 100)
+        self.assertEqual(safe_to_int(0.0, "col", "rec1"), 0)
+
+        # String representations
+        self.assertEqual(safe_to_int("100", "col", "rec1"), 100)
+        self.assertEqual(safe_to_int("100.0", "col", "rec1"), 100)
+        self.assertEqual(safe_to_int("0", "col", "rec1"), 0)
+        self.assertEqual(safe_to_int("0.0", "col", "rec1"), 0)
+
+    def test_safe_to_int_rejects_missing_null_and_empty(self):
+        """Verify safe_to_int strictly raises ValueError on None, empty string, or whitespace."""
+        with self.assertRaises(ValueError):
+            safe_to_int(None, "col", "rec_null")
+
+        with self.assertRaises(ValueError):
+            safe_to_int("", "col", "rec_empty")
+
+        with self.assertRaises(ValueError):
+            safe_to_int("   ", "col", "rec_whitespace")
+
+    def test_safe_to_int_rejects_invalid_and_non_integers(self):
+        """Verify safe_to_int strictly raises ValueError on non-integers or invalid strings."""
+        with self.assertRaises(ValueError):
+            safe_to_int(12.34, "col", "rec_float")
+
+        with self.assertRaises(ValueError):
+            safe_to_int("12.34", "col", "rec_float_str")
+
+        with self.assertRaises(ValueError):
+            safe_to_int("invalid_number", "col", "rec_invalid")
+
+    def test_comparator_missing_required_column_raises_keyerror(self):
+        """Verify comparator rejects reference data with missing columns with KeyError."""
+        bad_ref = [
+            {
+                "store_id": "POI_APPLE_02",
+                "visit_date": "2026-11-12",
+                "visit_hour": 9,
+                # Missing unique_visitors and geofence_unique_visitors
+                "total_catchment_pings": 7528
+            }
+        ]
+        mock_snow = [("POI_APPLE_02", "2026-11-12", 9, 100, 34, 7528)]
+        with self.assertRaises(KeyError) as ctx:
+            compare_hourly_visitor_metrics(bad_ref, mock_snow)
+        self.assertIn("missing required columns", str(ctx.exception).lower())
+
+    def test_comparator_null_field_raises_valueerror(self):
+        """Verify comparator rejects null values in required metrics with ValueError."""
+        null_ref = [
+            {
+                "store_id": "POI_APPLE_02",
+                "visit_date": "2026-11-12",
+                "visit_hour": 9,
+                "unique_visitors": None,
+                "geofence_unique_visitors": 34,
+                "total_catchment_pings": 7528
+            }
+        ]
+        mock_snow = [("POI_APPLE_02", "2026-11-12", 9, 100, 34, 7528)]
+        with self.assertRaises(ValueError) as ctx:
+            compare_hourly_visitor_metrics(null_ref, mock_snow)
+        self.assertIn("value is none", str(ctx.exception).lower())
+
+    def test_comparator_exact_match_50_partitions(self):
+        """Verify comparator achieves 100% PASS across all 50 reference partitions."""
+        ref_records = self.hourly_df.to_dict(orient="records")
+        # Build mock Snowflake query rows from reference dataframe
+        mock_snow_rows = []
+        for r in ref_records:
+            mock_snow_rows.append((
+                r["store_id"],
+                r["visit_date"],
+                int(r["visit_hour"]),
+                int(r["unique_visitors"]),
+                int(r["geofence_unique_visitors"]),
+                int(r["total_catchment_pings"])
+            ))
+
+        res = compare_hourly_visitor_metrics(ref_records, mock_snow_rows)
+        self.assertEqual(res["status"], "PASS")
+        self.assertEqual(res["partitions_checked"], 50)
+        self.assertEqual(res["matches"], 50)
+        self.assertEqual(res["mismatch_count"], 0)
+        self.assertEqual(len(res["mismatches"]), 0)
+
+    def test_comparator_deliberate_metric_mismatch(self):
+        """Verify comparator catches deliberately perturbed Snowflake metrics."""
+        ref_records = self.hourly_df.to_dict(orient="records")
+        mock_snow_rows = []
+        for r in ref_records:
+            uv = int(r["unique_visitors"])
+            # Deliberately modify Apple Store hour 9
+            if r["store_id"] == "POI_APPLE_02" and int(r["visit_hour"]) == 9:
+                uv = 99  # Expected is 100
+            mock_snow_rows.append((
+                r["store_id"],
+                r["visit_date"],
+                int(r["visit_hour"]),
+                uv,
+                int(r["geofence_unique_visitors"]),
+                int(r["total_catchment_pings"])
+            ))
+
+        res = compare_hourly_visitor_metrics(ref_records, mock_snow_rows)
+        self.assertEqual(res["status"], "FAIL")
+        self.assertEqual(res["matches"], 49)
+        self.assertEqual(res["mismatch_count"], 1)
+        mismatch = res["mismatches"][0]
+        self.assertEqual(mismatch["partition"], ("POI_APPLE_02", "2026-11-12", 9))
+        self.assertIn("unique_visitors", mismatch["differences"])
+        self.assertEqual(mismatch["differences"]["unique_visitors"]["expected"], 100)
+        self.assertEqual(mismatch["differences"]["unique_visitors"]["actual"], 99)
+
+    def test_comparator_missing_partition_in_snowflake(self):
+        """Verify comparator flags when a required store-hour partition is missing from Snowflake."""
+        ref_records = self.hourly_df.to_dict(orient="records")
+        mock_snow_rows = []
+        for r in ref_records:
+            # Omit Macy's hour 9
+            if r["store_id"] == "POI_MACYS_01" and int(r["visit_hour"]) == 9:
+                continue
+            mock_snow_rows.append((
+                r["store_id"],
+                r["visit_date"],
+                int(r["visit_hour"]),
+                int(r["unique_visitors"]),
+                int(r["geofence_unique_visitors"]),
+                int(r["total_catchment_pings"])
+            ))
+
+        res = compare_hourly_visitor_metrics(ref_records, mock_snow_rows)
+        self.assertEqual(res["status"], "FAIL")
+        self.assertEqual(res["matches"], 49)
+        self.assertEqual(res["mismatch_count"], 1)
+        self.assertEqual(res["mismatches"][0]["reason"], "PARTITION_MISSING_IN_SNOWFLAKE")
+        self.assertEqual(res["mismatches"][0]["partition"], ("POI_MACYS_01", "2026-11-12", 9))
+
+    def test_comparator_extra_partition_in_snowflake(self):
+        """Verify comparator flags when Snowflake contains unexpected extra store-hour partitions."""
+        ref_records = self.hourly_df.to_dict(orient="records")
+        mock_snow_rows = []
+        for r in ref_records:
+            mock_snow_rows.append((
+                r["store_id"],
+                r["visit_date"],
+                int(r["visit_hour"]),
+                int(r["unique_visitors"]),
+                int(r["geofence_unique_visitors"]),
+                int(r["total_catchment_pings"])
+            ))
+        # Add extra partition
+        mock_snow_rows.append(("POI_EXTRA_STORE", "2026-11-12", 14, 50, 10, 500))
+
+        res = compare_hourly_visitor_metrics(ref_records, mock_snow_rows)
+        self.assertEqual(res["status"], "FAIL")
+        self.assertEqual(res["mismatch_count"], 1)
+        self.assertEqual(res["mismatches"][0]["reason"], "EXTRA_PARTITION_IN_SNOWFLAKE")
+        self.assertEqual(res["mismatches"][0]["partition"], ("POI_EXTRA_STORE", "2026-11-12", 14))
 
 
 if __name__ == "__main__":

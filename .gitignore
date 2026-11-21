@@ -107,6 +107,7 @@ data/processed/*
 *.backup
 *.tmp
 *~
+backups/
 
 # Apache Ivy & Sedona Dependency Cache
 .ivy_cache/
