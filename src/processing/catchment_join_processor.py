@@ -45,6 +45,7 @@ class CatchmentSpatialJoinProcessor:
         gps_csv_path: Optional[Path] = None,
         output_dir: Optional[Path] = None,
         catchment_radius_m: float = CATCHMENT_RADIUS_METERS,
+        output_filename: str = "gps_catchment_matches.csv",
     ):
         self.stores_csv_path = Path(stores_csv_path or (REFERENCE_DATA_DIR / "retail_locations.csv"))
         
@@ -57,6 +58,7 @@ class CatchmentSpatialJoinProcessor:
         self.output_dir = Path(output_dir or PROCESSED_DATA_DIR)
         self.output_dir.mkdir(parents=True, exist_ok=True)
         self.catchment_radius_m = float(catchment_radius_m)
+        self.output_filename = output_filename
 
     def generate_catchments(self, spark: Any) -> Any:
         """
@@ -141,9 +143,9 @@ class CatchmentSpatialJoinProcessor:
 
         # Check available columns in telemetry
         available_cols = gps_raw.columns
-        calc_speed_col = "CalculatedSpeed_mps" if "CalculatedSpeed_mps" in available_cols else "Speed_mps AS CalculatedSpeed_mps"
-        step_dist_col = "StepDistanceMeters" if "StepDistanceMeters" in available_cols else "0.0 AS StepDistanceMeters"
-        ping_seq_col = "PingSequence" if "PingSequence" in available_cols else "ROW_NUMBER() OVER (PARTITION BY DeviceID ORDER BY Timestamp) AS PingSequence"
+        calc_speed_expr = "CAST(CalculatedSpeed_mps AS Double)" if "CalculatedSpeed_mps" in available_cols else "CAST(Speed_mps AS Double)"
+        step_dist_expr = "CAST(StepDistanceMeters AS Double)" if "StepDistanceMeters" in available_cols else "CAST(0.0 AS Double)"
+        ping_seq_expr = "CAST(PingSequence AS Integer)" if "PingSequence" in available_cols else "ROW_NUMBER() OVER (PARTITION BY DeviceID ORDER BY Timestamp)"
 
         gps_filter_sql = f"""
             SELECT 
@@ -153,12 +155,12 @@ class CatchmentSpatialJoinProcessor:
                 CAST(Long AS Double) AS Long,
                 CAST(HorizontalAccuracy AS Double) AS HorizontalAccuracy,
                 CAST(Speed_mps AS Double) AS Speed_mps,
-                CAST({calc_speed_col} AS Double) AS CalculatedSpeed_mps,
-                CAST({step_dist_col} AS Double) AS StepDistanceMeters,
+                {calc_speed_expr} AS CalculatedSpeed_mps,
+                {step_dist_expr} AS StepDistanceMeters,
                 MovementState,
                 NearestPOI,
                 CAST(DwellTimeSec AS Integer) AS DwellTimeSec,
-                CAST({ping_seq_col} AS Integer) AS PingSequence,
+                {ping_seq_expr} AS PingSequence,
                 ST_Point(CAST(Long AS Double), CAST(Lat AS Double)) AS location_geom
             FROM gps_raw
             WHERE Lat IS NOT NULL AND Long IS NOT NULL
@@ -268,13 +270,15 @@ class CatchmentSpatialJoinProcessor:
         logger.info(f"Exported {len(features)} store catchments to GeoJSON: {output_geojson}")
         return output_geojson
 
-    def export_spatial_matches(self, joined_df: Any) -> Dict[str, str]:
+    def export_spatial_matches(self, joined_df: Any, output_filename: Optional[str] = None) -> Dict[str, str]:
         """
         Exports GPS-to-store catchment spatial join results to CSV and Parquet.
         Avoids Hadoop Windows committer issues by streaming via PySpark local iterator / Pandas.
         """
-        output_csv = self.output_dir / "gps_catchment_matches.csv"
-        output_parquet = self.output_dir / "gps_catchment_matches.parquet"
+        target_name = output_filename or getattr(self, "output_filename", "gps_catchment_matches.csv")
+        output_csv = self.output_dir / target_name
+        parquet_name = target_name.replace(".csv", ".parquet")
+        output_parquet = self.output_dir / parquet_name
 
         cols_to_export = [
             "DeviceID", "Timestamp", "Lat", "Long", "HorizontalAccuracy",
