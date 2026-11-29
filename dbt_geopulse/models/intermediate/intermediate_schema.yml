@@ -28,3 +28,82 @@ models:
         description: "Boolean flag identifying impossible speed jumps (> 45 m/s)"
         tests:
           - not_null
+
+  - name: int_device_store_visits
+    description: >
+      Deduplicated device-store-date visits with two visit classifications:
+      CATCHMENT (500m buffer proximity) and STRICT_GEOFENCE (physical store entry).
+      One row per (device_id, matched_poi_id, visit_date, visit_classification).
+    columns:
+      - name: device_store_visit_sk
+        description: "Surrogate key MD5(device_id + matched_poi_id + visit_date + visit_classification)"
+        tests:
+          - unique
+          - not_null
+      - name: device_id
+        description: "Pseudonymous mobile device identifier"
+        tests:
+          - not_null
+      - name: matched_poi_id
+        description: "Retail store Point of Interest identifier"
+        tests:
+          - not_null
+      - name: matched_poi_name
+        description: "Retail store trade name"
+        tests:
+          - not_null
+      - name: visit_date
+        description: "Calendar date of the visit"
+        tests:
+          - not_null
+      - name: visit_classification
+        description: "Visit population: CATCHMENT or STRICT_GEOFENCE"
+        tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: ['CATCHMENT', 'STRICT_GEOFENCE']
+      - name: ping_count
+        description: "Number of raw GPS pings contributing to this visit record"
+        tests:
+          - not_null
+
+  - name: int_store_pair_overlap
+    description: >
+      Canonically ordered store-pair visitor overlap metrics.
+      Each pair appears once (store_a_id < store_b_id) with shared device counts
+      and directional overlap percentages, calculated per visit classification.
+    columns:
+      - name: store_pair_sk
+        description: "Surrogate key MD5(store_a_id + store_b_id + visit_classification)"
+        tests:
+          - unique
+          - not_null
+      - name: store_a_id
+        description: "First store identifier (lexicographically smaller)"
+        tests:
+          - not_null
+      - name: store_b_id
+        description: "Second store identifier (lexicographically larger)"
+        tests:
+          - not_null
+      - name: visit_classification
+        description: "Visit population: CATCHMENT or STRICT_GEOFENCE"
+        tests:
+          - not_null
+      - name: shared_unique_devices
+        description: "Count of unique devices visiting both stores"
+        tests:
+          - not_null
+      - name: store_a_overlap_pct
+        description: "Percentage of Store A visitors who also visit Store B"
+        tests:
+          - not_null
+      - name: store_b_overlap_pct
+        description: "Percentage of Store B visitors who also visit Store A"
+        tests:
+          - not_null
+      - name: jaccard_overlap_pct
+        description: "Jaccard similarity: shared / union of both stores' visitors × 100"
+        tests:
+          - not_null

@@ -123,3 +123,137 @@ models:
         description: "Maximum recorded dwell duration in seconds"
       - name: dbt_updated_at
         description: "Timestamp of dbt model materialization"
+
+  - name: fct_store_cannibalization
+    description: >
+      Store-pair cannibalization fact table combining overlap metrics with
+      network-wide multi-store visitor statistics. Visitor overlap is a
+      mobility-based cannibalization indicator, not a direct sales attribution.
+    columns:
+      - name: store_pair_sk
+        description: "Surrogate key MD5(store_a_id + store_b_id + visit_classification)"
+        tests:
+          - unique
+          - not_null
+      - name: store_a_id
+        description: "First store identifier (canonically ordered)"
+        tests:
+          - not_null
+      - name: store_b_id
+        description: "Second store identifier (canonically ordered)"
+        tests:
+          - not_null
+      - name: visit_classification
+        description: "Visit population: CATCHMENT or STRICT_GEOFENCE"
+        tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: ['CATCHMENT', 'STRICT_GEOFENCE']
+      - name: store_a_unique_visitors
+        description: "Total unique devices visiting Store A"
+        tests:
+          - not_null
+      - name: store_b_unique_visitors
+        description: "Total unique devices visiting Store B"
+        tests:
+          - not_null
+      - name: shared_unique_devices
+        description: "Unique devices visiting both stores"
+        tests:
+          - not_null
+      - name: store_a_overlap_pct
+        description: "Shared / Store A unique visitors × 100"
+        tests:
+          - not_null
+      - name: store_b_overlap_pct
+        description: "Shared / Store B unique visitors × 100"
+        tests:
+          - not_null
+      - name: jaccard_overlap_pct
+        description: "Shared / (Store A ∪ Store B unique visitors) × 100"
+        tests:
+          - not_null
+      - name: network_unique_devices
+        description: "Total unique devices across all stores in the network"
+        tests:
+          - not_null
+      - name: network_multi_store_devices
+        description: "Devices visiting 2+ different stores"
+        tests:
+          - not_null
+      - name: network_multi_store_pct
+        description: "Multi-store devices / all network devices × 100"
+        tests:
+          - not_null
+      - name: network_avg_stores_per_device
+        description: "Mean number of distinct stores visited per device"
+      - name: network_max_stores_per_device
+        description: "Maximum number of distinct stores visited by a single device"
+      - name: dbt_updated_at
+        description: "Timestamp of dbt materialization"
+
+  - name: fct_hourly_store_overlap
+    description: >
+      Hourly store-pair visitor overlap. Each row represents a canonical
+      store pair within a specific hour, with shared device counts and
+      directional overlap percentages.
+    columns:
+      - name: hourly_overlap_sk
+        description: "Surrogate key MD5(store_a + store_b + date + hour + classification)"
+        tests:
+          - unique
+          - not_null
+      - name: store_a_id
+        description: "First store identifier"
+        tests:
+          - not_null
+      - name: store_a_name
+        description: "First store trade name"
+        tests:
+          - not_null
+      - name: store_b_id
+        description: "Second store identifier"
+        tests:
+          - not_null
+      - name: store_b_name
+        description: "Second store trade name"
+        tests:
+          - not_null
+      - name: visit_date
+        description: "Calendar date"
+        tests:
+          - not_null
+      - name: visit_hour
+        description: "Hour of day (0-23)"
+        tests:
+          - not_null
+      - name: visit_classification
+        description: "Visit population: CATCHMENT or STRICT_GEOFENCE"
+        tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: ['CATCHMENT', 'STRICT_GEOFENCE']
+      - name: store_a_hourly_visitors
+        description: "Unique devices at Store A in this hour"
+        tests:
+          - not_null
+      - name: store_b_hourly_visitors
+        description: "Unique devices at Store B in this hour"
+        tests:
+          - not_null
+      - name: hourly_shared_devices
+        description: "Devices visiting both stores in this hour"
+        tests:
+          - not_null
+      - name: store_a_hourly_overlap_pct
+        description: "Hourly shared / Store A hourly visitors × 100"
+        tests:
+          - not_null
+      - name: store_b_hourly_overlap_pct
+        description: "Hourly shared / Store B hourly visitors × 100"
+        tests:
+          - not_null
+      - name: dbt_updated_at
+        description: "Timestamp of dbt materialization"
