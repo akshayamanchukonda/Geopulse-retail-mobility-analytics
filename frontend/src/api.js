@@ -1,0 +1,66 @@
+const API_BASE = '';
+
+async function fetchJson(url) {
+  const response = await fetch(`${API_BASE}${url}`);
+  const text = await response.text();
+  let data = {};
+  if (text) {
+    try {
+      data = JSON.parse(text);
+    } catch {
+      data = {};
+    }
+  }
+  if (!response.ok) {
+    throw new Error(
+      data.error || `HTTP ${response.status} from ${url}`
+    );
+  }
+  return data;
+}
+
+export async function fetchAllDashboardData({
+  classification = 'STRICT_GEOFENCE',
+  hour = null,
+  poiId = null,
+  gpsLimit = 1800
+} = {}) {
+  const hourParam = hour !== null && hour !== '' ? `&hour=${encodeURIComponent(hour)}` : '';
+  const poiParam = poiId ? `&poi_id=${encodeURIComponent(poiId)}` : '';
+  const storeParam = poiId ? `&store_id=${encodeURIComponent(poiId)}` : '';
+  const clsParam = `classification=${encodeURIComponent(classification)}`;
+
+  const requests = [
+    { key: 'summary', url: `/api/summary?${clsParam}${hourParam}`, fallback: null },
+    { key: 'stores', url: '/api/stores', fallback: { data_source: 'unavailable', count: 0, stores: [] } },
+    { key: 'catchments', url: '/api/catchments', fallback: { data_source: 'unavailable', count: 0, geojson: { type: 'FeatureCollection', features: [] } } },
+    { key: 'gps', url: `/api/gps-movements?limit=${gpsLimit}${hourParam}${poiParam}`, fallback: { data_source: 'unavailable', count: 0, records: [] } },
+    { key: 'hourly', url: `/api/hourly-visitors?${hourParam.replace(/^&/, '')}${storeParam}`, fallback: { data_source: 'unavailable', count: 0, records: [] } },
+    { key: 'overlap', url: `/api/store-overlap?${clsParam}${hourParam}`, fallback: { data_source: 'unavailable', count: 0, records: [] } }
+  ];
+
+  const settled = await Promise.allSettled(
+    requests.map((req) => fetchJson(req.url))
+  );
+
+  const output = {};
+  const endpointErrors = [];
+
+  settled.forEach((res, idx) => {
+    const req = requests[idx];
+    if (res.status === 'fulfilled') {
+      output[req.key] = res.value;
+    } else {
+      output[req.key] = req.fallback;
+      const msg = res.reason?.message || 'Request failed';
+      endpointErrors.push(`${req.url.split('?')[0]}: ${msg}`);
+    }
+  });
+
+  if (endpointErrors.length === requests.length) {
+    throw new Error(endpointErrors[0] || 'Unable to connect to GeoPulse backend API.');
+  }
+
+  output.endpointErrors = endpointErrors;
+  return output;
+}
