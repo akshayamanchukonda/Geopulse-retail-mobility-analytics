@@ -737,3 +737,241 @@ tbody tr:hover {
   font-size: 0.84rem;
   margin: 10px 0 4px;
 }
+
+/* Store Comparison Chart */
+.comparison-card {
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-card);
+  padding: 16px 18px;
+  box-shadow: 0 8px 24px rgba(2, 6, 23, 0.35);
+}
+
+.comparison-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-bottom: 14px;
+}
+
+.comparison-header h3 {
+  margin: 0;
+  font-size: 0.94rem;
+  font-weight: 600;
+  color: #f8fafc;
+}
+
+.comparison-subtitle {
+  margin: 3px 0 0;
+  font-size: 0.77rem;
+  color: var(--text-secondary);
+}
+
+.comparison-metric-switch {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 3px;
+  border-radius: 9px;
+  background: var(--bg-control);
+  border: 1px solid var(--border-subtle);
+}
+
+.comparison-metric-switch button {
+  padding: 6px 11px;
+  border-radius: 6px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 0.76rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.14s ease;
+}
+
+.comparison-metric-switch button:hover:not(.active) {
+  color: var(--text-primary);
+  background: rgba(148, 163, 184, 0.08);
+}
+
+.comparison-metric-switch button.active {
+  background: rgba(56, 189, 248, 0.18);
+  border-color: rgba(56, 189, 248, 0.48);
+  color: #e0f2fe;
+}
+
+.comparison-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1.55fr) minmax(240px, 1fr);
+  gap: 16px;
+  align-items: start;
+}
+
+@media (max-width: 900px) {
+  .comparison-body {
+    grid-template-columns: 1fr;
+  }
+}
+
+.comparison-bars {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.comparison-row-btn {
+  display: grid;
+  grid-template-columns: 20px minmax(140px, 210px) minmax(90px, 1fr) 68px;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  text-align: left;
+  padding: 7px 10px;
+  border-radius: 8px;
+  border: 1px solid transparent;
+  background: rgba(8, 15, 29, 0.55);
+  color: var(--text-primary);
+  cursor: pointer;
+  transition: background-color 0.12s ease, border-color 0.12s ease;
+}
+
+.comparison-row-btn:hover,
+.comparison-row-btn.is-focused {
+  background: rgba(17, 28, 51, 0.9);
+  border-color: rgba(56, 189, 248, 0.3);
+}
+
+@media (max-width: 600px) {
+  .comparison-row-btn {
+    grid-template-columns: 18px minmax(105px, 1fr) 76px 56px;
+    gap: 6px;
+    padding: 6px 8px;
+  }
+}
+
+.comp-rank {
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.comp-store-label {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.comp-store-name {
+  font-size: 0.79rem;
+  font-weight: 600;
+  color: #f1f5f9;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.comp-store-cat {
+  font-size: 0.69rem;
+  color: var(--text-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.comp-track {
+  display: flex;
+  align-items: center;
+  width: 100%;
+}
+
+.comp-track-bg {
+  fill: rgba(148, 163, 184, 0.12);
+}
+
+.comp-track-fill.bar-emerald {
+  fill: #10b981;
+}
+
+.comp-track-fill.bar-sky {
+  fill: #38bdf8;
+}
+
+.comp-track-fill.bar-amber {
+  fill: #f59e0b;
+}
+
+.comp-track-fill.bar-cyan {
+  fill: #22d3ee;
+}
+
+.comp-val {
+  text-align: right;
+  font-size: 0.8rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: #f8fafc;
+}
+
+.comparison-tooltip-card {
+  background: rgba(8, 15, 29, 0.85);
+  border: 1px solid var(--border-strong);
+  border-radius: 10px;
+  padding: 14px;
+}
+
+.comp-tip-head {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--border-subtle);
+  margin-bottom: 10px;
+}
+
+.comp-tip-eyebrow {
+  font-size: 0.68rem;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--accent-sky);
+  font-weight: 700;
+}
+
+.comp-tip-head strong {
+  font-size: 0.92rem;
+  color: #f8fafc;
+}
+
+.comp-tip-cat {
+  font-size: 0.74rem;
+  color: var(--text-secondary);
+}
+
+.comp-tip-stats {
+  margin: 0;
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 8px;
+}
+
+.comp-tip-stats div {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.comp-tip-stats dt {
+  font-size: 0.74rem;
+  color: var(--text-secondary);
+}
+
+.comp-tip-stats dd {
+  margin: 0;
+  font-size: 0.81rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: #f8fafc;
+}

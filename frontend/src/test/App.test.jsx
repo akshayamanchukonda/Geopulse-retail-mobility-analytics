@@ -159,6 +159,7 @@ describe('GeoPulse Dashboard App', () => {
     });
 
     expect(screen.getByTestId('kepler-gl-mock')).toBeInTheDocument();
+    expect(screen.getByTestId('store-comparison-section')).toBeInTheDocument();
     expect(screen.getByTestId('data-source-badge')).toHaveTextContent('Local Sample Fallback');
     expect(screen.getByTestId('map-attribution')).toHaveTextContent('OpenFreeMap');
     expect(screen.getByTestId('map-attribution')).toHaveTextContent('OpenMapTiles');

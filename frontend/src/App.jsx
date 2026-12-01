@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { fetchAllDashboardData } from './api';
 import KeplerMapPanel from './components/KeplerMapPanel';
+import StoreComparisonChart from './components/StoreComparisonChart';
 import {
   filterValidCatchmentGeoJson,
   filterValidGpsRows,
@@ -468,6 +469,16 @@ export default function App() {
               />
             </div>
           </div>
+
+          <StoreComparisonChart
+            stores={filteredStores}
+            hourlyRecords={filteredHourly}
+            overlapRecords={rawData?.overlap?.records || []}
+            classification={classification}
+            selectedHour={selectedHour}
+            loading={loading}
+            error={error}
+          />
 
           <div className="tables-grid">
             <div className="table-card">
