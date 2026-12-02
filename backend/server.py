@@ -18,6 +18,7 @@ from backend.data_service import (
     get_catchments_response,
     get_gps_movements_response,
     get_hourly_visitors_response,
+    get_store_comparison_response,
     get_store_overlap_response,
     get_stores_response,
     get_summary_response,
@@ -90,6 +91,19 @@ def route_api_request(path: str, query: Dict[str, list]) -> tuple[int, Dict[str,
         classification = _parse_str_param(query, "classification") or "STRICT_GEOFENCE"
         hour = _parse_int_param(query, "hour")
         return 200, get_store_overlap_response(classification=classification, hour=hour)
+    if path == "/api/store-comparison":
+        hour = _parse_int_param(query, "hour")
+        category = _parse_str_param(query, "category")
+        store_id = _parse_str_param(query, "store_id")
+        sort_by = _parse_str_param(query, "sort_by") or "strict_unique_visitors"
+        order = _parse_str_param(query, "order")
+        return 200, get_store_comparison_response(
+            hour=hour,
+            category=category,
+            store_id=store_id,
+            sort_by=sort_by,
+            order=order,
+        )
     if path == "/api/summary":
         classification = _parse_str_param(query, "classification") or "STRICT_GEOFENCE"
         hour = _parse_int_param(query, "hour")

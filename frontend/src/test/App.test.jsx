@@ -124,6 +124,51 @@ const MOCK_API_PAYLOAD = {
         jaccard_overlap_pct: 68.37
       }
     ]
+  },
+  '/api/store-comparison': {
+    data_source: 'local_fallback',
+    count: 2,
+    summary: {
+      total_catchment_pings: 4500,
+      total_geofence_pings: 600,
+      avg_geofence_capture_pct: 13.33,
+      peak_strict_store_id: 'POI_MACYS_01',
+      peak_catchment_store_id: 'POI_APPLE_02'
+    },
+    stores: [
+      {
+        store_id: 'POI_MACYS_01',
+        store_name: "Macy's Herald Square Flagship",
+        category: 'Department Store',
+        strict_unique_visitors: 89,
+        catchment_unique_visitors: 100,
+        has_exact_strict_count: true,
+        has_exact_catchment_count: true,
+        has_reliable_dwell: true,
+        avg_dwell_time_sec: 410,
+        geofence_capture_pct: 18.0,
+        total_catchment_pings: 2000,
+        geofence_pings: 360,
+        hours_observed: [10],
+        hourly_breakdown: []
+      },
+      {
+        store_id: 'POI_APPLE_02',
+        store_name: 'Apple Store Retail',
+        category: 'Electronics',
+        strict_unique_visitors: 76,
+        catchment_unique_visitors: 100,
+        has_exact_strict_count: true,
+        has_exact_catchment_count: true,
+        has_reliable_dwell: true,
+        avg_dwell_time_sec: 325,
+        geofence_capture_pct: 9.6,
+        total_catchment_pings: 2500,
+        geofence_pings: 240,
+        hours_observed: [10],
+        hourly_breakdown: []
+      }
+    ]
   }
 };
 
@@ -160,6 +205,7 @@ describe('GeoPulse Dashboard App', () => {
 
     expect(screen.getByTestId('kepler-gl-mock')).toBeInTheDocument();
     expect(screen.getByTestId('store-comparison-section')).toBeInTheDocument();
+    expect(screen.getByTestId('hourly-trend-section')).toBeInTheDocument();
     expect(screen.getByTestId('data-source-badge')).toHaveTextContent('Local Sample Fallback');
     expect(screen.getByTestId('map-attribution')).toHaveTextContent('OpenFreeMap');
     expect(screen.getByTestId('map-attribution')).toHaveTextContent('OpenMapTiles');

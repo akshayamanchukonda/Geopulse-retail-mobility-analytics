@@ -25,19 +25,43 @@ export async function fetchAllDashboardData({
   poiId = null,
   gpsLimit = 1800
 } = {}) {
-  const hourParam = hour !== null && hour !== '' ? `&hour=${encodeURIComponent(hour)}` : '';
+  const hasHourFilter = hour !== null && hour !== '';
+  const hourParam = hasHourFilter ? `&hour=${encodeURIComponent(hour)}` : '';
   const poiParam = poiId ? `&poi_id=${encodeURIComponent(poiId)}` : '';
   const storeParam = poiId ? `&store_id=${encodeURIComponent(poiId)}` : '';
   const clsParam = `classification=${encodeURIComponent(classification)}`;
+  const hourlyQuery = [hourParam.replace(/^&/, ''), storeParam.replace(/^&/, '')]
+    .filter(Boolean)
+    .join('&');
+  const hourlySuffix = hourlyQuery ? `?${hourlyQuery}` : '';
+  const comparisonSort =
+    classification === 'STRICT_GEOFENCE' ? 'strict_unique_visitors' : 'catchment_unique_visitors';
+  const comparisonQuery = [
+    hourParam.replace(/^&/, ''),
+    storeParam.replace(/^&/, ''),
+    `sort_by=${comparisonSort}`
+  ]
+    .filter(Boolean)
+    .join('&');
 
   const requests = [
     { key: 'summary', url: `/api/summary?${clsParam}${hourParam}`, fallback: null },
     { key: 'stores', url: '/api/stores', fallback: { data_source: 'unavailable', count: 0, stores: [] } },
     { key: 'catchments', url: '/api/catchments', fallback: { data_source: 'unavailable', count: 0, geojson: { type: 'FeatureCollection', features: [] } } },
     { key: 'gps', url: `/api/gps-movements?limit=${gpsLimit}${hourParam}${poiParam}`, fallback: { data_source: 'unavailable', count: 0, records: [] } },
-    { key: 'hourly', url: `/api/hourly-visitors?${hourParam.replace(/^&/, '')}${storeParam}`, fallback: { data_source: 'unavailable', count: 0, records: [] } },
-    { key: 'overlap', url: `/api/store-overlap?${clsParam}${hourParam}`, fallback: { data_source: 'unavailable', count: 0, records: [] } }
+    { key: 'hourly', url: `/api/hourly-visitors${hourlySuffix}`, fallback: { data_source: 'unavailable', count: 0, records: [] } },
+    { key: 'overlap', url: `/api/store-overlap?${clsParam}${hourParam}`, fallback: { data_source: 'unavailable', count: 0, records: [] } },
+    { key: 'storeComparison', url: `/api/store-comparison?${comparisonQuery}`, fallback: { data_source: 'unavailable', count: 0, summary: {}, stores: [] } }
   ];
+
+  if (hasHourFilter) {
+    const trendSuffix = poiId ? `?store_id=${encodeURIComponent(poiId)}` : '';
+    requests.push({
+      key: 'hourlyTrend',
+      url: `/api/hourly-visitors${trendSuffix}`,
+      fallback: { data_source: 'unavailable', count: 0, records: [] }
+    });
+  }
 
   const settled = await Promise.allSettled(
     requests.map((req) => fetchJson(req.url))
@@ -56,6 +80,10 @@ export async function fetchAllDashboardData({
       endpointErrors.push(`${req.url.split('?')[0]}: ${msg}`);
     }
   });
+
+  if (!hasHourFilter) {
+    output.hourlyTrend = output.hourly;
+  }
 
   if (endpointErrors.length === requests.length) {
     throw new Error(endpointErrors[0] || 'Unable to connect to GeoPulse backend API.');

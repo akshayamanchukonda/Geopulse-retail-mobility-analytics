@@ -199,6 +199,7 @@ def _load_local_gps_and_overlap_cache() -> Dict[str, Any]:
                 "STRICT_GEOFENCE": {"network_unique_devices": 0, "network_multi_store_devices": 0, "network_multi_store_pct": 0.0},
             },
             "hourly_device_sets": {},
+            "store_unique_visitors": {"CATCHMENT": {}, "STRICT_GEOFENCE": {}},
         }
 
     # Stream gps_catchment_matches.csv once
@@ -379,6 +380,10 @@ def _load_local_gps_and_overlap_cache() -> Dict[str, Any]:
         "hourly_device_counts": {
             cls: {h: len(ds) for h, ds in hmap.items()}
             for cls, hmap in hr_cls_devs.items()
+        },
+        "store_unique_visitors": {
+            cls: {sid: len(devs) for sid, devs in smap.items()}
+            for cls, smap in store_devs.items()
         },
     }
 
@@ -765,3 +770,273 @@ def get_summary_response(
             "selected_hour_catchment_devices": selected_hour_catchment_visitors,
         },
     }
+
+
+VALID_COMPARISON_SORT_FIELDS = {
+    "strict_unique_visitors",
+    "catchment_unique_visitors",
+    "avg_dwell_time_sec",
+    "geofence_capture_pct",
+    "total_catchment_pings",
+    "store_name",
+}
+
+
+def _assemble_store_comparison_rows(
+    stores: List[Dict[str, Any]],
+    hourly_rows: List[Dict[str, Any]],
+    period_unique_by_cls: Dict[str, Dict[str, int]],
+    hour: Optional[int],
+    category: Optional[str],
+    store_id: Optional[str],
+    sort_key: str,
+    sort_order: str,
+) -> List[Dict[str, Any]]:
+    """Combine store metadata, hourly visitor metrics, and deduplicated store counts consistently."""
+    hourly_by_store: Dict[str, List[Dict[str, Any]]] = defaultdict(list)
+    for row in hourly_rows:
+        sid = str(row.get("store_id") or "").strip()
+        if not sid:
+            continue
+        vh = _to_int(row.get("visit_hour"), -1)
+        if not (0 <= vh <= 23):
+            continue
+        if hour is not None and vh != hour:
+            continue
+        hourly_by_store[sid].append(row)
+
+    category_norm = category.strip().lower() if category else None
+    store_id_norm = store_id.strip() if store_id else None
+
+    rows: List[Dict[str, Any]] = []
+    for store in stores:
+        sid = store["poi_id"]
+        if store_id_norm and sid != store_id_norm:
+            continue
+        if category_norm and category_norm != "all" and store.get("category", "").strip().lower() != category_norm:
+            continue
+
+        s_hours = sorted(hourly_by_store.get(sid, []), key=lambda r: _to_int(r.get("visit_hour"), 0))
+        if hour is not None and not s_hours:
+            continue
+
+        total_catchment_pings = 0
+        total_geofence_pings = 0
+        weighted_dwell_sum = 0.0
+        dwell_weight = 0
+        weighted_dist_sum = 0.0
+        dist_weight = 0
+        max_dwell_sec = 0
+        hourly_breakdown: List[Dict[str, Any]] = []
+
+        for hr in s_hours:
+            vh = _to_int(hr.get("visit_hour"), 0)
+            c_vis = max(0, _to_int(hr.get("unique_visitors"), 0))
+            g_vis = max(0, _to_int(hr.get("geofence_unique_visitors"), 0))
+            c_pings = max(0, _to_int(hr.get("total_catchment_pings"), 0))
+            g_pings = max(0, _to_int(hr.get("geofence_pings"), 0))
+            avg_dwell = max(0.0, _to_float(hr.get("avg_dwell_time_sec"), 0.0))
+            max_dwell = max(0, _to_int(hr.get("max_dwell_time_sec"), 0))
+            avg_dist = max(0.0, _to_float(hr.get("avg_distance_to_store_meters"), 0.0))
+
+            total_catchment_pings += c_pings
+            total_geofence_pings += g_pings
+            max_dwell_sec = max(max_dwell_sec, max_dwell)
+
+            weight = c_pings if c_pings > 0 else 1
+            if hr.get("avg_dwell_time_sec") is not None and avg_dwell >= 0:
+                weighted_dwell_sum += avg_dwell * weight
+                dwell_weight += weight
+            if hr.get("avg_distance_to_store_meters") is not None and avg_dist >= 0:
+                weighted_dist_sum += avg_dist * weight
+                dist_weight += weight
+
+            hourly_breakdown.append({
+                "visit_date": str(hr.get("visit_date") or ""),
+                "visit_hour": vh,
+                "strict_unique_visitors": g_vis,
+                "catchment_unique_visitors": c_vis,
+                "total_catchment_pings": c_pings,
+                "geofence_pings": g_pings,
+                "avg_dwell_time_sec": round(avg_dwell, 2),
+                "max_dwell_time_sec": max_dwell,
+            })
+
+        if hour is not None:
+            strict_val: Optional[int] = sum(item["strict_unique_visitors"] for item in hourly_breakdown) if hourly_breakdown else None
+            catchment_val: Optional[int] = sum(item["catchment_unique_visitors"] for item in hourly_breakdown) if hourly_breakdown else None
+        else:
+            strict_val = period_unique_by_cls.get("STRICT_GEOFENCE", {}).get(sid)
+            catchment_val = period_unique_by_cls.get("CATCHMENT", {}).get(sid)
+
+        if strict_val is None and catchment_val is None and not hourly_breakdown:
+            continue
+
+        has_reliable_dwell = total_catchment_pings > 0 and dwell_weight > 0 and weighted_dwell_sum > 0
+        avg_dwell_time_sec = round(weighted_dwell_sum / dwell_weight, 2) if dwell_weight > 0 else 0.0
+        avg_distance_meters = round(weighted_dist_sum / dist_weight, 2) if dist_weight > 0 else 0.0
+        geofence_capture_pct = (
+            round((total_geofence_pings * 100.0) / total_catchment_pings, 2)
+            if total_catchment_pings > 0
+            else 0.0
+        )
+
+        rows.append({
+            "store_id": sid,
+            "store_name": store["poi_name"],
+            "category": store.get("category", "Retail"),
+            "latitude": store["latitude"],
+            "longitude": store["longitude"],
+            "radius_meters": store.get("radius_meters", 0.0),
+            "strict_unique_visitors": strict_val if strict_val is not None else 0,
+            "catchment_unique_visitors": catchment_val if catchment_val is not None else 0,
+            "has_exact_strict_count": strict_val is not None,
+            "has_exact_catchment_count": catchment_val is not None,
+            "has_reliable_dwell": has_reliable_dwell,
+            "avg_dwell_time_sec": avg_dwell_time_sec,
+            "max_dwell_time_sec": max_dwell_sec,
+            "avg_distance_to_store_meters": avg_distance_meters,
+            "total_catchment_pings": total_catchment_pings,
+            "geofence_pings": total_geofence_pings,
+            "geofence_capture_pct": geofence_capture_pct,
+            "hours_observed": [item["visit_hour"] for item in hourly_breakdown],
+            "hourly_breakdown": hourly_breakdown,
+        })
+
+    reverse = sort_order == "desc"
+    if sort_key == "store_name":
+        rows.sort(key=lambda r: (r["store_name"].lower(), r["store_id"]), reverse=reverse)
+    else:
+        rows.sort(
+            key=lambda r: (r.get(sort_key, 0), r["catchment_unique_visitors"], r["store_name"].lower()),
+            reverse=reverse,
+        )
+    return rows
+
+
+def get_store_comparison_response(
+    hour: Optional[int] = None,
+    category: Optional[str] = None,
+    store_id: Optional[str] = None,
+    sort_by: str = "strict_unique_visitors",
+    order: Optional[str] = None,
+) -> Dict[str, Any]:
+    """Return validated store-level comparison metrics combining strict geofence, catchment, and dwell analytics."""
+    if hour is not None and not (0 <= hour <= 23):
+        raise ValueError("Invalid hour parameter: must be an integer between 0 and 23")
+
+    sort_key = (sort_by or "strict_unique_visitors").strip().lower()
+    if sort_key not in VALID_COMPARISON_SORT_FIELDS:
+        allowed = ", ".join(sorted(VALID_COMPARISON_SORT_FIELDS))
+        raise ValueError(f"Invalid sort_by parameter '{sort_by}'. Allowed values: {allowed}")
+
+    sort_order = (order or ("asc" if sort_key == "store_name" else "desc")).strip().lower()
+    if sort_order not in {"asc", "desc"}:
+        raise ValueError("Invalid order parameter: must be 'asc' or 'desc'")
+
+    stores = _load_local_stores()
+    where_clauses = ["VISIT_HOUR BETWEEN 0 AND 23"]
+    params: List[Any] = []
+    if hour is not None:
+        where_clauses.append("VISIT_HOUR = %s")
+        params.append(hour)
+    if store_id:
+        where_clauses.append("STORE_ID = %s")
+        params.append(store_id.strip())
+
+    hourly_sql = (
+        "SELECT STORE_ID, STORE_NAME, STORE_CATEGORY, "
+        "TO_VARCHAR(VISIT_DATE, 'YYYY-MM-DD') AS VISIT_DATE, VISIT_HOUR, "
+        "UNIQUE_VISITORS, TOTAL_CATCHMENT_PINGS, GEOFENCE_UNIQUE_VISITORS, GEOFENCE_PINGS, "
+        "AVG_DISTANCE_TO_STORE_METERS, AVG_DWELL_TIME_SEC, MAX_DWELL_TIME_SEC "
+        "FROM GEOPULSE_DB.ANALYTICS.MART_HOURLY_STORE_VISITORS "
+        f"WHERE {' AND '.join(where_clauses)} "
+        "ORDER BY VISIT_DATE, VISIT_HOUR, STORE_ID LIMIT 500"
+    )
+    sf_hourly_rows, err = query_snowflake_readonly(hourly_sql, tuple(params) if params else None)
+
+    data_source = "local_fallback"
+    fallback_reason = err
+    tables_used: List[str] = []
+
+    if sf_hourly_rows is not None:
+        period_unique_by_cls: Dict[str, Dict[str, int]] = {"STRICT_GEOFENCE": {}, "CATCHMENT": {}}
+        sf_period_ok = True
+        if hour is None:
+            pair_sql = (
+                "SELECT STORE_A_ID, STORE_B_ID, VISIT_CLASSIFICATION, "
+                "STORE_A_UNIQUE_VISITORS, STORE_B_UNIQUE_VISITORS "
+                "FROM GEOPULSE_DB.ANALYTICS.FCT_STORE_CANNIBALIZATION "
+                "WHERE VISIT_CLASSIFICATION IN ('STRICT_GEOFENCE', 'CATCHMENT')"
+            )
+            pair_rows, pair_err = query_snowflake_readonly(pair_sql)
+            if pair_rows is None:
+                sf_period_ok = False
+                fallback_reason = pair_err
+            else:
+                for p in pair_rows:
+                    p_cls = str(p.get("visit_classification") or "").strip().upper()
+                    if p_cls not in VALID_CLASSIFICATIONS:
+                        continue
+                    sa = str(p.get("store_a_id") or "").strip()
+                    sb = str(p.get("store_b_id") or "").strip()
+                    if sa and p.get("store_a_unique_visitors") is not None:
+                        period_unique_by_cls[p_cls][sa] = max(0, _to_int(p.get("store_a_unique_visitors"), 0))
+                    if sb and p.get("store_b_unique_visitors") is not None:
+                        period_unique_by_cls[p_cls][sb] = max(0, _to_int(p.get("store_b_unique_visitors"), 0))
+
+        if sf_period_ok:
+            data_source = "snowflake"
+            fallback_reason = None
+            tables_used = ["GEOPULSE_DB.ANALYTICS.MART_HOURLY_STORE_VISITORS"]
+            if hour is None:
+                tables_used.append("GEOPULSE_DB.ANALYTICS.FCT_STORE_CANNIBALIZATION")
+            hourly_rows = sf_hourly_rows
+        else:
+            hourly_rows = _load_local_hourly_visitors()
+            period_unique_by_cls = _load_local_gps_and_overlap_cache().get("store_unique_visitors", {})
+    else:
+        hourly_rows = _load_local_hourly_visitors()
+        period_unique_by_cls = _load_local_gps_and_overlap_cache().get("store_unique_visitors", {})
+
+    compared_rows = _assemble_store_comparison_rows(
+        stores=stores,
+        hourly_rows=hourly_rows,
+        period_unique_by_cls=period_unique_by_cls,
+        hour=hour,
+        category=category,
+        store_id=store_id,
+        sort_key=sort_key,
+        sort_order=sort_order,
+    )
+
+    total_c_pings = sum(r["total_catchment_pings"] for r in compared_rows)
+    total_g_pings = sum(r["geofence_pings"] for r in compared_rows)
+    avg_capture = round((total_g_pings * 100.0) / total_c_pings, 2) if total_c_pings > 0 else 0.0
+    peak_strict = max(compared_rows, key=lambda r: r["strict_unique_visitors"], default=None)
+    peak_catchment = max(compared_rows, key=lambda r: r["catchment_unique_visitors"], default=None)
+
+    response: Dict[str, Any] = {
+        "data_source": data_source,
+        "filters": {
+            "hour": hour,
+            "category": category.strip() if category else None,
+            "store_id": store_id.strip() if store_id else None,
+            "sort_by": sort_key,
+            "order": sort_order,
+        },
+        "count": len(compared_rows),
+        "summary": {
+            "total_catchment_pings": total_c_pings,
+            "total_geofence_pings": total_g_pings,
+            "avg_geofence_capture_pct": avg_capture,
+            "peak_strict_store_id": peak_strict["store_id"] if peak_strict else None,
+            "peak_catchment_store_id": peak_catchment["store_id"] if peak_catchment else None,
+        },
+        "stores": compared_rows,
+    }
+    if data_source == "snowflake":
+        response["tables"] = tables_used
+    else:
+        response["fallback_reason"] = fallback_reason
+    return response

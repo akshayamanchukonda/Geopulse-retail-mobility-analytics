@@ -17,6 +17,7 @@ function toSafeNum(val, fallback = 0) {
  * unique devices across hours.
  */
 export function buildStoreComparisonRows({
+  storeComparisonRows = [],
   stores = [],
   hourlyRecords = [],
   overlapRecords = [],
@@ -25,6 +26,41 @@ export function buildStoreComparisonRows({
 }) {
   if (!Array.isArray(stores) || stores.length === 0) {
     return [];
+  }
+
+  // Prefer validated rows from dedicated /api/store-comparison endpoint when available
+  if (Array.isArray(storeComparisonRows) && storeComparisonRows.length > 0) {
+    const allowedStoreIds = new Set(stores.map((s) => s.poi_id));
+    const apiFiltered = storeComparisonRows.filter((row) => allowedStoreIds.has(row.store_id));
+    if (apiFiltered.length > 0) {
+      return apiFiltered.map((row) => {
+        const isStrict = classification === 'STRICT_GEOFENCE';
+        const exactCount = isStrict ? row.has_exact_strict_count : row.has_exact_catchment_count;
+        const val = isStrict ? row.strict_unique_visitors : row.catchment_unique_visitors;
+        const hrs = Array.isArray(row.hourly_breakdown) ? row.hourly_breakdown : [];
+        const meanHourlyStrict =
+          hrs.length > 0
+            ? Number(
+                (
+                  hrs.reduce((acc, h) => acc + toSafeNum(h.strict_unique_visitors, 0), 0) /
+                  hrs.length
+                ).toFixed(1)
+              )
+            : 0;
+        return {
+          poiId: row.store_id,
+          poiName: row.store_name,
+          category: row.category || 'Retail',
+          uniqueVisitors: toSafeNum(val, 0),
+          hasExactUniqueCount: Boolean(exactCount),
+          avgDwellSec: Number(toSafeNum(row.avg_dwell_time_sec, 0).toFixed(1)),
+          geofenceCapturePct: Number(toSafeNum(row.geofence_capture_pct, 0).toFixed(2)),
+          catchmentPings: Math.max(0, toSafeNum(row.total_catchment_pings, 0)),
+          geofencePings: Math.max(0, toSafeNum(row.geofence_pings, 0)),
+          meanHourlyStrict
+        };
+      });
+    }
   }
 
   // Exact period unique visitors per store from FCT_STORE_CANNIBALIZATION (/api/store-overlap)
@@ -137,6 +173,7 @@ export function buildStoreComparisonRows({
 }
 
 export default function StoreComparisonChart({
+  storeComparisonRows = [],
   stores = [],
   hourlyRecords = [],
   overlapRecords = [],
@@ -151,13 +188,14 @@ export default function StoreComparisonChart({
   const rows = useMemo(
     () =>
       buildStoreComparisonRows({
+        storeComparisonRows,
         stores,
         hourlyRecords,
         overlapRecords,
         classification,
         selectedHour
       }),
-    [stores, hourlyRecords, overlapRecords, classification, selectedHour]
+    [storeComparisonRows, stores, hourlyRecords, overlapRecords, classification, selectedHour]
   );
 
   const sortedRows = useMemo(() => {

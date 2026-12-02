@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { fetchAllDashboardData } from './api';
 import KeplerMapPanel from './components/KeplerMapPanel';
 import StoreComparisonChart from './components/StoreComparisonChart';
+import HourlyVisitorTrendChart from './components/HourlyVisitorTrendChart';
 import {
   filterValidCatchmentGeoJson,
   filterValidGpsRows,
@@ -154,6 +155,16 @@ export default function App() {
 
   const filteredHourly = useMemo(
     () => filterValidHourlyRows(rawData?.hourly?.records || [], selectedCategory, selectedPoi),
+    [rawData, selectedCategory, selectedPoi]
+  );
+
+  const filteredHourlyTrend = useMemo(
+    () =>
+      filterValidHourlyRows(
+        rawData?.hourlyTrend?.records || rawData?.hourly?.records || [],
+        selectedCategory,
+        selectedPoi
+      ),
     [rawData, selectedCategory, selectedPoi]
   );
 
@@ -471,11 +482,23 @@ export default function App() {
           </div>
 
           <StoreComparisonChart
+            storeComparisonRows={rawData?.storeComparison?.stores || []}
             stores={filteredStores}
             hourlyRecords={filteredHourly}
             overlapRecords={rawData?.overlap?.records || []}
             classification={classification}
             selectedHour={selectedHour}
+            loading={loading}
+            error={error}
+          />
+
+          <HourlyVisitorTrendChart
+            hourlyRecords={filteredHourlyTrend}
+            stores={filteredStores}
+            availableHours={availableHours}
+            classification={classification}
+            selectedHour={selectedHour}
+            selectedPoi={selectedPoi}
             loading={loading}
             error={error}
           />
