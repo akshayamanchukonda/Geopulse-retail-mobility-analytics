@@ -21,22 +21,30 @@ async function fetchJson(url) {
 
 export async function fetchAllDashboardData({
   classification = 'STRICT_GEOFENCE',
+  date = null,
   hour = null,
   poiId = null,
   gpsLimit = 1800
 } = {}) {
+  const hasDateFilter = date !== null && date !== '';
   const hasHourFilter = hour !== null && hour !== '';
+  const dateParam = hasDateFilter ? `&date=${encodeURIComponent(date)}` : '';
   const hourParam = hasHourFilter ? `&hour=${encodeURIComponent(hour)}` : '';
   const poiParam = poiId ? `&poi_id=${encodeURIComponent(poiId)}` : '';
   const storeParam = poiId ? `&store_id=${encodeURIComponent(poiId)}` : '';
   const clsParam = `classification=${encodeURIComponent(classification)}`;
-  const hourlyQuery = [hourParam.replace(/^&/, ''), storeParam.replace(/^&/, '')]
+  const hourlyQuery = [
+    dateParam.replace(/^&/, ''),
+    hourParam.replace(/^&/, ''),
+    storeParam.replace(/^&/, '')
+  ]
     .filter(Boolean)
     .join('&');
   const hourlySuffix = hourlyQuery ? `?${hourlyQuery}` : '';
   const comparisonSort =
     classification === 'STRICT_GEOFENCE' ? 'strict_unique_visitors' : 'catchment_unique_visitors';
   const comparisonQuery = [
+    dateParam.replace(/^&/, ''),
     hourParam.replace(/^&/, ''),
     storeParam.replace(/^&/, ''),
     `sort_by=${comparisonSort}`
@@ -45,17 +53,20 @@ export async function fetchAllDashboardData({
     .join('&');
 
   const requests = [
-    { key: 'summary', url: `/api/summary?${clsParam}${hourParam}`, fallback: null },
+    { key: 'summary', url: `/api/summary?${clsParam}${dateParam}${hourParam}`, fallback: null },
     { key: 'stores', url: '/api/stores', fallback: { data_source: 'unavailable', count: 0, stores: [] } },
     { key: 'catchments', url: '/api/catchments', fallback: { data_source: 'unavailable', count: 0, geojson: { type: 'FeatureCollection', features: [] } } },
-    { key: 'gps', url: `/api/gps-movements?limit=${gpsLimit}${hourParam}${poiParam}`, fallback: { data_source: 'unavailable', count: 0, records: [] } },
+    { key: 'gps', url: `/api/gps-movements?limit=${gpsLimit}${dateParam}${hourParam}${poiParam}`, fallback: { data_source: 'unavailable', count: 0, records: [] } },
     { key: 'hourly', url: `/api/hourly-visitors${hourlySuffix}`, fallback: { data_source: 'unavailable', count: 0, records: [] } },
-    { key: 'overlap', url: `/api/store-overlap?${clsParam}${hourParam}`, fallback: { data_source: 'unavailable', count: 0, records: [] } },
+    { key: 'overlap', url: `/api/store-overlap?${clsParam}${dateParam}${hourParam}`, fallback: { data_source: 'unavailable', count: 0, records: [] } },
     { key: 'storeComparison', url: `/api/store-comparison?${comparisonQuery}`, fallback: { data_source: 'unavailable', count: 0, summary: {}, stores: [] } }
   ];
 
   if (hasHourFilter) {
-    const trendSuffix = poiId ? `?store_id=${encodeURIComponent(poiId)}` : '';
+    const trendQuery = [dateParam.replace(/^&/, ''), storeParam.replace(/^&/, '')]
+      .filter(Boolean)
+      .join('&');
+    const trendSuffix = trendQuery ? `?${trendQuery}` : '';
     requests.push({
       key: 'hourlyTrend',
       url: `/api/hourly-visitors${trendSuffix}`,

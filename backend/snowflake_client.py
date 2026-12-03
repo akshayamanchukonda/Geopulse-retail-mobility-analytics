@@ -3,7 +3,7 @@ Read-only Snowflake connector helper for the GeoPulse API.
 Reuses config/settings.py configuration and never exposes secrets.
 """
 
-from datetime import date, datetime
+from datetime import date, datetime, timezone
 from decimal import Decimal
 import math
 import os
@@ -90,6 +90,7 @@ def _resolve_snowflake_connection_settings() -> Dict[str, Any]:
         "user": os.getenv("SNOWFLAKE_USER") or SNOWFLAKE_CONFIG.get("user") or "Akshaya131207",
         "warehouse": os.getenv("SNOWFLAKE_WAREHOUSE") or "COMPUTE_WH",
         "database": os.getenv("SNOWFLAKE_DATABASE") or SNOWFLAKE_CONFIG.get("database") or "GEOPULSE_DB",
+        "schema_analytics": SNOWFLAKE_CONFIG.get("schema_analytics") or "ANALYTICS",
         "role": os.getenv("SNOWFLAKE_ROLE") or None,
         "authenticator": os.getenv("SNOWFLAKE_AUTHENTICATOR", "snowflake"),
     }
@@ -103,8 +104,11 @@ def get_snowflake_status() -> Dict[str, Any]:
     return {
         "connector_installed": connector_installed,
         "password_configured": password_present,
+        "account_configured": bool(cfg["account"]),
         "database": cfg["database"],
         "warehouse": cfg["warehouse"],
+        "schema_analytics": cfg["schema_analytics"],
+        "retrieval_timestamp_utc": datetime.now(timezone.utc).isoformat(),
     }
 
 

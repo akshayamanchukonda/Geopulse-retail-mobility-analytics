@@ -81,6 +81,7 @@ function MetricIcon({ type }) {
 
 export default function App() {
   const [classification, setClassification] = useState('STRICT_GEOFENCE');
+  const [selectedDate, setSelectedDate] = useState('');
   const [selectedHour, setSelectedHour] = useState('');
   const [selectedCategory, setSelectedCategory] = useState('ALL');
   const [selectedPoi, setSelectedPoi] = useState('');
@@ -102,6 +103,7 @@ export default function App() {
     try {
       const result = await fetchAllDashboardData({
         classification,
+        date: selectedDate || null,
         hour: selectedHour === '' ? null : Number(selectedHour),
         poiId: selectedPoi || null
       });
@@ -114,7 +116,7 @@ export default function App() {
     } finally {
       setLoading(false);
     }
-  }, [classification, selectedHour, selectedPoi]);
+  }, [classification, selectedDate, selectedHour, selectedPoi]);
 
   useEffect(() => {
     loadData();
@@ -125,12 +127,17 @@ export default function App() {
   };
 
   const resetFilters = () => {
+    setSelectedDate('');
     setSelectedHour('');
     setSelectedCategory('ALL');
     setSelectedPoi('');
   };
 
-  const hasActiveFilters = selectedHour !== '' || selectedCategory !== 'ALL' || selectedPoi !== '';
+  const hasActiveFilters =
+    selectedDate !== '' ||
+    selectedHour !== '' ||
+    selectedCategory !== 'ALL' ||
+    selectedPoi !== '';
 
   const allStores = rawData?.stores?.stores || [];
   const categories = useMemo(() => {
@@ -354,6 +361,20 @@ export default function App() {
               )}
             </div>
 
+            <label htmlFor="date-select">Observation Date (UTC)</label>
+            <select
+              id="date-select"
+              value={selectedDate}
+              onChange={(e) => setSelectedDate(e.target.value)}
+            >
+              <option value="">All Available Dates</option>
+              {availableDates.map((d) => (
+                <option key={d} value={d}>
+                  {d}
+                </option>
+              ))}
+            </select>
+
             <label htmlFor="hour-select">Observation Hour (UTC)</label>
             <select
               id="hour-select"
@@ -451,6 +472,9 @@ export default function App() {
               <div className="map-toolbar-left">
                 <span className="map-toolbar-title">Interactive Corridor Map</span>
                 <span className="map-meta-chip">{classification}</span>
+                {selectedDate !== '' && (
+                  <span className="map-meta-chip">{selectedDate}</span>
+                )}
                 {selectedHour !== '' && (
                   <span className="map-meta-chip">
                     {String(selectedHour).padStart(2, '0')}:00 UTC

@@ -224,6 +224,12 @@ describe('GeoPulse Dashboard App', () => {
       expect(global.fetch).toHaveBeenCalledWith(expect.stringContaining('classification=CATCHMENT'));
     });
 
+    const dateSelect = screen.getByLabelText('Observation Date (UTC)');
+    fireEvent.change(dateSelect, { target: { value: '2026-11-12' } });
+    await waitFor(() => {
+      expect(global.fetch).toHaveBeenCalledWith(expect.stringContaining('date=2026-11-12'));
+    });
+
     const hourSelect = screen.getByLabelText('Observation Hour (UTC)');
     fireEvent.change(hourSelect, { target: { value: '10' } });
     await waitFor(() => {

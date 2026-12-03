@@ -5,6 +5,7 @@ gracefully to verified local CSV/GeoJSON outputs with explicit source attributio
 """
 
 import csv
+from datetime import datetime, timezone
 import json
 from collections import defaultdict
 from functools import lru_cache
@@ -16,6 +17,10 @@ from backend.snowflake_client import get_snowflake_status, query_snowflake_reado
 
 
 VALID_CLASSIFICATIONS = {"STRICT_GEOFENCE", "CATCHMENT"}
+
+
+def _utc_now_iso() -> str:
+    return datetime.now(timezone.utc).isoformat()
 
 
 def is_valid_coordinate(lat: Any, lon: Any) -> bool:
@@ -392,6 +397,7 @@ def get_stores_response() -> Dict[str, Any]:
     stores = _load_local_stores()
     return {
         "data_source": "local_reference",
+        "retrieved_at_utc": _utc_now_iso(),
         "count": len(stores),
         "stores": stores,
     }
@@ -401,6 +407,7 @@ def get_catchments_response() -> Dict[str, Any]:
     geojson = _load_local_catchments()
     return {
         "data_source": "local_processed",
+        "retrieved_at_utc": _utc_now_iso(),
         "disclaimer": "Catchment areas represent a 500m proximity buffer, not a confirmed physical store visit.",
         "count": len(geojson.get("features", [])),
         "geojson": geojson,
@@ -411,11 +418,15 @@ def get_gps_movements_response(
     hour: Optional[int] = None,
     poi_id: Optional[str] = None,
     limit: int = 2000,
+    visit_date: Optional[str] = None,
 ) -> Dict[str, Any]:
     limit = max(1, min(int(limit), 5000))
     # Attempt read-only Snowflake query first
     where_clauses = ["LATITUDE BETWEEN -90.0 AND 90.0", "LONGITUDE BETWEEN -180.0 AND 180.0"]
     params: List[Any] = []
+    if visit_date:
+        where_clauses.append("VISIT_DATE = TO_DATE(%s, 'YYYY-MM-DD')")
+        params.append(visit_date)
     if hour is not None and 0 <= hour <= 23:
         where_clauses.append("VISIT_HOUR = %s")
         params.append(hour)
@@ -456,12 +467,15 @@ def get_gps_movements_response(
         return {
             "data_source": "snowflake",
             "table": "GEOPULSE_DB.STAGING.STG_CATCHMENT_MATCHES",
+            "retrieved_at_utc": _utc_now_iso(),
             "count": len(cleaned),
             "records": cleaned,
         }
 
     cache = _load_local_gps_and_overlap_cache()
     filtered = cache["pings_sample"]
+    if visit_date:
+        filtered = [r for r in filtered if r["visit_date"] == visit_date]
     if hour is not None and 0 <= hour <= 23:
         filtered = [r for r in filtered if r["visit_hour"] == hour]
     if poi_id:
@@ -469,6 +483,7 @@ def get_gps_movements_response(
     sliced = filtered[:limit]
     return {
         "data_source": "local_fallback",
+        "retrieved_at_utc": _utc_now_iso(),
         "fallback_reason": err,
         "count": len(sliced),
         "total_dataset_observations": cache["total_observations"],
@@ -480,9 +495,13 @@ def get_gps_movements_response(
 def get_hourly_visitors_response(
     hour: Optional[int] = None,
     store_id: Optional[str] = None,
+    visit_date: Optional[str] = None,
 ) -> Dict[str, Any]:
     where_clauses = ["VISIT_HOUR BETWEEN 0 AND 23"]
     params: List[Any] = []
+    if visit_date:
+        where_clauses.append("VISIT_DATE = TO_DATE(%s, 'YYYY-MM-DD')")
+        params.append(visit_date)
     if hour is not None and 0 <= hour <= 23:
         where_clauses.append("VISIT_HOUR = %s")
         params.append(hour)
@@ -525,17 +544,21 @@ def get_hourly_visitors_response(
         return {
             "data_source": "snowflake",
             "table": "GEOPULSE_DB.ANALYTICS.MART_HOURLY_STORE_VISITORS",
+            "retrieved_at_utc": _utc_now_iso(),
             "count": len(enriched),
             "records": enriched,
         }
 
     rows = _load_local_hourly_visitors()
+    if visit_date:
+        rows = [r for r in rows if r["visit_date"] == visit_date]
     if hour is not None and 0 <= hour <= 23:
         rows = [r for r in rows if r["visit_hour"] == hour]
     if store_id:
         rows = [r for r in rows if r["store_id"] == store_id]
     return {
         "data_source": "local_fallback",
+        "retrieved_at_utc": _utc_now_iso(),
         "fallback_reason": err,
         "count": len(rows),
         "records": rows,
@@ -545,6 +568,7 @@ def get_hourly_visitors_response(
 def get_store_overlap_response(
     classification: str = "STRICT_GEOFENCE",
     hour: Optional[int] = None,
+    visit_date: Optional[str] = None,
 ) -> Dict[str, Any]:
     cls = classification.strip().upper() if classification else "STRICT_GEOFENCE"
     if cls not in VALID_CLASSIFICATIONS:
@@ -553,16 +577,21 @@ def get_store_overlap_response(
     store_map = _store_lookup_map()
 
     if hour is not None and 0 <= hour <= 23:
+        where = ["VISIT_CLASSIFICATION = %s", "VISIT_HOUR = %s"]
+        params: List[Any] = [cls, hour]
+        if visit_date:
+            where.append("VISIT_DATE = TO_DATE(%s, 'YYYY-MM-DD')")
+            params.append(visit_date)
         sql = (
             "SELECT HOURLY_OVERLAP_SK, STORE_A_ID, STORE_A_NAME, STORE_B_ID, STORE_B_NAME, "
             "TO_VARCHAR(VISIT_DATE, 'YYYY-MM-DD') AS VISIT_DATE, VISIT_HOUR, VISIT_CLASSIFICATION, "
             "STORE_A_HOURLY_VISITORS, STORE_B_HOURLY_VISITORS, HOURLY_SHARED_DEVICES, "
             "STORE_A_HOURLY_OVERLAP_PCT, STORE_B_HOURLY_OVERLAP_PCT "
             "FROM GEOPULSE_DB.ANALYTICS.FCT_HOURLY_STORE_OVERLAP "
-            "WHERE VISIT_CLASSIFICATION = %s AND VISIT_HOUR = %s "
+            f"WHERE {' AND '.join(where)} "
             "ORDER BY HOURLY_SHARED_DEVICES DESC LIMIT 100"
         )
-        sf_rows, err = query_snowflake_readonly(sql, (cls, hour))
+        sf_rows, err = query_snowflake_readonly(sql, tuple(params))
         table_used = "GEOPULSE_DB.ANALYTICS.FCT_HOURLY_STORE_OVERLAP"
     else:
         sql = (
@@ -597,8 +626,10 @@ def get_store_overlap_response(
         return {
             "data_source": "snowflake",
             "table": table_used,
+            "retrieved_at_utc": _utc_now_iso(),
             "classification": cls,
             "hour": hour,
+            "date": visit_date,
             "disclaimer": "Mobility overlap indicates shared movement patterns and does not prove lost sales or revenue cannibalization.",
             "count": len(enriched),
             "records": enriched,
@@ -607,14 +638,22 @@ def get_store_overlap_response(
     cache = _load_local_gps_and_overlap_cache()
     if hour is not None and 0 <= hour <= 23:
         records = cache["overlap_hourly"].get(cls, {}).get(hour, [])
+        if visit_date:
+            records = [r for r in records if r.get("visit_date") == visit_date]
     else:
-        records = cache["overlap_period"].get(cls, [])
+        records = (
+            cache["overlap_period"].get(cls, [])
+            if not visit_date or visit_date in cache["dates"]
+            else []
+        )
 
     return {
         "data_source": "local_fallback",
+        "retrieved_at_utc": _utc_now_iso(),
         "fallback_reason": err,
         "classification": cls,
         "hour": hour,
+        "date": visit_date,
         "disclaimer": "Mobility overlap indicates shared movement patterns and does not prove lost sales or revenue cannibalization.",
         "count": len(records),
         "records": records,
@@ -626,15 +665,26 @@ def _fetch_snowflake_summary(
     hour: Optional[int],
     stores_count: int,
     overlap_res: Dict[str, Any],
+    visit_date: Optional[str] = None,
 ) -> Optional[Dict[str, Any]]:
     """Query live Snowflake tables for summary KPIs without mixing local fallback metrics."""
-    agg_sql = (
-        "SELECT COUNT(DISTINCT DEVICE_ID) AS UNIQUE_DEVICES, "
-        "COUNT(*) AS TOTAL_GPS_OBSERVATIONS, "
-        "COUNT_IF(IS_INSIDE_STORE_GEOFENCE = TRUE) AS STRICT_GEOFENCE_OBSERVATIONS "
-        "FROM GEOPULSE_DB.STAGING.STG_CATCHMENT_MATCHES"
-    )
-    agg_rows, _ = query_snowflake_readonly(agg_sql)
+    if visit_date:
+        agg_sql = (
+            "SELECT COUNT(DISTINCT DEVICE_ID) AS UNIQUE_DEVICES, "
+            "COUNT(*) AS TOTAL_GPS_OBSERVATIONS, "
+            "COUNT_IF(IS_INSIDE_STORE_GEOFENCE = TRUE) AS STRICT_GEOFENCE_OBSERVATIONS "
+            "FROM GEOPULSE_DB.STAGING.STG_CATCHMENT_MATCHES "
+            "WHERE VISIT_DATE = TO_DATE(%s, 'YYYY-MM-DD')"
+        )
+        agg_rows, _ = query_snowflake_readonly(agg_sql, (visit_date,))
+    else:
+        agg_sql = (
+            "SELECT COUNT(DISTINCT DEVICE_ID) AS UNIQUE_DEVICES, "
+            "COUNT(*) AS TOTAL_GPS_OBSERVATIONS, "
+            "COUNT_IF(IS_INSIDE_STORE_GEOFENCE = TRUE) AS STRICT_GEOFENCE_OBSERVATIONS "
+            "FROM GEOPULSE_DB.STAGING.STG_CATCHMENT_MATCHES"
+        )
+        agg_rows, _ = query_snowflake_readonly(agg_sql)
     if not agg_rows:
         return None
 
@@ -675,13 +725,18 @@ def _fetch_snowflake_summary(
     selected_hour_strict_visitors = None
     selected_hour_catchment_visitors = None
     if hour is not None and 0 <= hour <= 23:
+        hr_where = ["VISIT_HOUR = %s"]
+        hr_params: List[Any] = [hour]
+        if visit_date:
+            hr_where.append("VISIT_DATE = TO_DATE(%s, 'YYYY-MM-DD')")
+            hr_params.append(visit_date)
         hr_sql = (
             "SELECT COUNT(DISTINCT DEVICE_ID) AS CATCHMENT_DEVS, "
             "COUNT(DISTINCT CASE WHEN IS_INSIDE_STORE_GEOFENCE = TRUE THEN DEVICE_ID ELSE NULL END) AS STRICT_DEVS "
             "FROM GEOPULSE_DB.STAGING.STG_CATCHMENT_MATCHES "
-            "WHERE VISIT_HOUR = %s"
+            f"WHERE {' AND '.join(hr_where)}"
         )
-        hr_rows, _ = query_snowflake_readonly(hr_sql, (hour,))
+        hr_rows, _ = query_snowflake_readonly(hr_sql, tuple(hr_params))
         if hr_rows:
             selected_hour_catchment_visitors = _to_int(hr_rows[0].get("catchment_devs"), 0)
             selected_hour_strict_visitors = _to_int(hr_rows[0].get("strict_devs"), 0)
@@ -692,8 +747,10 @@ def _fetch_snowflake_summary(
     agg = agg_rows[0]
     return {
         "data_source": "snowflake",
+        "retrieved_at_utc": _utc_now_iso(),
         "snowflake_status": get_snowflake_status(),
         "classification": cls,
+        "selected_date": visit_date,
         "selected_hour": hour,
         "available_dates": available_dates,
         "available_hours": available_hours,
@@ -716,16 +773,19 @@ def _fetch_snowflake_summary(
 def get_summary_response(
     classification: str = "STRICT_GEOFENCE",
     hour: Optional[int] = None,
+    visit_date: Optional[str] = None,
 ) -> Dict[str, Any]:
     cls = classification.strip().upper() if classification else "STRICT_GEOFENCE"
     if cls not in VALID_CLASSIFICATIONS:
         cls = "STRICT_GEOFENCE"
 
     stores = _load_local_stores()
-    overlap_res = get_store_overlap_response(classification=cls, hour=hour)
+    overlap_res = get_store_overlap_response(classification=cls, hour=hour, visit_date=visit_date)
 
     if overlap_res.get("data_source") == "snowflake":
-        sf_summary = _fetch_snowflake_summary(cls, hour, len(stores), overlap_res)
+        sf_summary = _fetch_snowflake_summary(
+            cls, hour, len(stores), overlap_res, visit_date=visit_date
+        )
         if sf_summary is not None:
             return sf_summary
 
@@ -735,14 +795,19 @@ def get_summary_response(
     net = cache["network_summary"].get(cls, {})
     available_hours = sorted({r["visit_hour"] for r in hourly_rows}) or cache["hours"]
     available_dates = sorted({r["visit_date"] for r in hourly_rows}) or cache["dates"]
+    date_has_data = not visit_date or visit_date in set(available_dates)
 
     selected_hour_visitors = None
     selected_hour_strict_visitors = None
     selected_hour_catchment_visitors = None
     if hour is not None and 0 <= hour <= 23:
-        h_counts = cache.get("hourly_device_counts", {})
-        selected_hour_strict_visitors = h_counts.get("STRICT_GEOFENCE", {}).get(hour)
-        selected_hour_catchment_visitors = h_counts.get("CATCHMENT", {}).get(hour)
+        if date_has_data:
+            h_counts = cache.get("hourly_device_counts", {})
+            selected_hour_strict_visitors = h_counts.get("STRICT_GEOFENCE", {}).get(hour)
+            selected_hour_catchment_visitors = h_counts.get("CATCHMENT", {}).get(hour)
+        else:
+            selected_hour_strict_visitors = 0
+            selected_hour_catchment_visitors = 0
         selected_hour_visitors = (
             selected_hour_strict_visitors
             if cls == "STRICT_GEOFENCE"
@@ -751,19 +816,21 @@ def get_summary_response(
 
     return {
         "data_source": overlap_res["data_source"],
+        "retrieved_at_utc": _utc_now_iso(),
         "snowflake_status": get_snowflake_status(),
         "classification": cls,
+        "selected_date": visit_date,
         "selected_hour": hour,
         "available_dates": available_dates,
         "available_hours": available_hours,
         "metrics": {
-            "unique_devices": cache["unique_devices"],
+            "unique_devices": cache["unique_devices"] if date_has_data else 0,
             "store_count": len(stores),
-            "total_gps_observations": cache["total_observations"],
-            "strict_geofence_observations": cache["strict_observations"],
-            "network_multi_store_devices": net.get("network_multi_store_devices", 0),
-            "network_multi_store_pct": net.get("network_multi_store_pct", 0.0),
-            "network_avg_stores_per_device": net.get("network_avg_stores_per_device", 0.0),
+            "total_gps_observations": cache["total_observations"] if date_has_data else 0,
+            "strict_geofence_observations": cache["strict_observations"] if date_has_data else 0,
+            "network_multi_store_devices": net.get("network_multi_store_devices", 0) if date_has_data else 0,
+            "network_multi_store_pct": net.get("network_multi_store_pct", 0.0) if date_has_data else 0.0,
+            "network_avg_stores_per_device": net.get("network_avg_stores_per_device", 0.0) if date_has_data else 0.0,
             "store_pair_count": overlap_res["count"],
             "selected_hour_unique_devices": selected_hour_visitors,
             "selected_hour_strict_devices": selected_hour_strict_visitors,
@@ -791,12 +858,15 @@ def _assemble_store_comparison_rows(
     store_id: Optional[str],
     sort_key: str,
     sort_order: str,
+    visit_date: Optional[str] = None,
 ) -> List[Dict[str, Any]]:
     """Combine store metadata, hourly visitor metrics, and deduplicated store counts consistently."""
     hourly_by_store: Dict[str, List[Dict[str, Any]]] = defaultdict(list)
     for row in hourly_rows:
         sid = str(row.get("store_id") or "").strip()
         if not sid:
+            continue
+        if visit_date and str(row.get("visit_date") or "") != visit_date:
             continue
         vh = _to_int(row.get("visit_hour"), -1)
         if not (0 <= vh <= 23):
@@ -817,7 +887,7 @@ def _assemble_store_comparison_rows(
             continue
 
         s_hours = sorted(hourly_by_store.get(sid, []), key=lambda r: _to_int(r.get("visit_hour"), 0))
-        if hour is not None and not s_hours:
+        if (hour is not None or visit_date is not None) and not s_hours:
             continue
 
         total_catchment_pings = 0
@@ -920,6 +990,7 @@ def get_store_comparison_response(
     store_id: Optional[str] = None,
     sort_by: str = "strict_unique_visitors",
     order: Optional[str] = None,
+    visit_date: Optional[str] = None,
 ) -> Dict[str, Any]:
     """Return validated store-level comparison metrics combining strict geofence, catchment, and dwell analytics."""
     if hour is not None and not (0 <= hour <= 23):
@@ -937,6 +1008,9 @@ def get_store_comparison_response(
     stores = _load_local_stores()
     where_clauses = ["VISIT_HOUR BETWEEN 0 AND 23"]
     params: List[Any] = []
+    if visit_date:
+        where_clauses.append("VISIT_DATE = TO_DATE(%s, 'YYYY-MM-DD')")
+        params.append(visit_date)
     if hour is not None:
         where_clauses.append("VISIT_HOUR = %s")
         params.append(hour)
@@ -1008,6 +1082,7 @@ def get_store_comparison_response(
         store_id=store_id,
         sort_key=sort_key,
         sort_order=sort_order,
+        visit_date=visit_date,
     )
 
     total_c_pings = sum(r["total_catchment_pings"] for r in compared_rows)
@@ -1018,7 +1093,9 @@ def get_store_comparison_response(
 
     response: Dict[str, Any] = {
         "data_source": data_source,
+        "retrieved_at_utc": _utc_now_iso(),
         "filters": {
+            "date": visit_date,
             "hour": hour,
             "category": category.strip() if category else None,
             "store_id": store_id.strip() if store_id else None,

@@ -66,6 +66,17 @@ def _parse_str_param(query: Dict[str, list], name: str) -> Optional[str]:
     return vals[0].strip()
 
 
+def _parse_date_param(query: Dict[str, list], name: str) -> Optional[str]:
+    vals = query.get(name)
+    if not vals or vals[0] == "":
+        return None
+    raw = vals[0].strip()
+    try:
+        return datetime.strptime(raw, "%Y-%m-%d").date().isoformat()
+    except ValueError:
+        raise ValueError(f"Invalid date parameter '{name}': expected YYYY-MM-DD")
+
+
 def route_api_request(path: str, query: Dict[str, list]) -> tuple[int, Dict[str, Any]]:
     """Pure router function so tests can verify endpoints cleanly without sockets."""
     if path == "/api/health":
@@ -82,32 +93,55 @@ def route_api_request(path: str, query: Dict[str, list]) -> tuple[int, Dict[str,
         hour = _parse_int_param(query, "hour")
         poi_id = _parse_str_param(query, "poi_id")
         limit = _parse_int_param(query, "limit") or 2000
-        return 200, get_gps_movements_response(hour=hour, poi_id=poi_id, limit=limit)
+        visit_date = _parse_date_param(query, "date")
+        return 200, get_gps_movements_response(
+            hour=hour,
+            poi_id=poi_id,
+            limit=limit,
+            visit_date=visit_date,
+        )
     if path == "/api/hourly-visitors":
         hour = _parse_int_param(query, "hour")
         store_id = _parse_str_param(query, "store_id")
-        return 200, get_hourly_visitors_response(hour=hour, store_id=store_id)
+        visit_date = _parse_date_param(query, "date")
+        return 200, get_hourly_visitors_response(
+            hour=hour,
+            store_id=store_id,
+            visit_date=visit_date,
+        )
     if path == "/api/store-overlap":
         classification = _parse_str_param(query, "classification") or "STRICT_GEOFENCE"
         hour = _parse_int_param(query, "hour")
-        return 200, get_store_overlap_response(classification=classification, hour=hour)
+        visit_date = _parse_date_param(query, "date")
+        return 200, get_store_overlap_response(
+            classification=classification,
+            hour=hour,
+            visit_date=visit_date,
+        )
     if path == "/api/store-comparison":
         hour = _parse_int_param(query, "hour")
         category = _parse_str_param(query, "category")
         store_id = _parse_str_param(query, "store_id")
         sort_by = _parse_str_param(query, "sort_by") or "strict_unique_visitors"
         order = _parse_str_param(query, "order")
+        visit_date = _parse_date_param(query, "date")
         return 200, get_store_comparison_response(
             hour=hour,
             category=category,
             store_id=store_id,
             sort_by=sort_by,
             order=order,
+            visit_date=visit_date,
         )
     if path == "/api/summary":
         classification = _parse_str_param(query, "classification") or "STRICT_GEOFENCE"
         hour = _parse_int_param(query, "hour")
-        return 200, get_summary_response(classification=classification, hour=hour)
+        visit_date = _parse_date_param(query, "date")
+        return 200, get_summary_response(
+            classification=classification,
+            hour=hour,
+            visit_date=visit_date,
+        )
 
     return 404, {"error": f"Unknown endpoint: {path}"}
 
