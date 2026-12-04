@@ -148,8 +148,8 @@ def query_snowflake_readonly(
             "database": database,
             "authenticator": cfg["authenticator"],
             "client_session_keep_alive": False,
-            "login_timeout": 10,
-            "network_timeout": 15,
+            "login_timeout": 20,
+            "network_timeout": 25,
         }
         if role:
             conn_kwargs["role"] = role

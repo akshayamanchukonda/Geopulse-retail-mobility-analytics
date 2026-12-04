@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { fetchAllDashboardData } from './api';
 import KeplerMapPanel from './components/KeplerMapPanel';
 import StoreComparisonChart from './components/StoreComparisonChart';
@@ -96,8 +96,10 @@ export default function App() {
   const [rawData, setRawData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const loadSeqRef = useRef(0);
 
   const loadData = useCallback(async () => {
+    const reqId = ++loadSeqRef.current;
     setLoading(true);
     setError('');
     try {
@@ -107,14 +109,18 @@ export default function App() {
         hour: selectedHour === '' ? null : Number(selectedHour),
         poiId: selectedPoi || null
       });
+      if (reqId !== loadSeqRef.current) return;
       setRawData(result);
       if (Array.isArray(result.endpointErrors) && result.endpointErrors.length > 0) {
         setError(`Partial API warning — ${result.endpointErrors.join(' | ')}`);
       }
     } catch (err) {
+      if (reqId !== loadSeqRef.current) return;
       setError(err?.message || 'Failed to connect to GeoPulse backend API.');
     } finally {
-      setLoading(false);
+      if (reqId === loadSeqRef.current) {
+        setLoading(false);
+      }
     }
   }, [classification, selectedDate, selectedHour, selectedPoi]);
 
