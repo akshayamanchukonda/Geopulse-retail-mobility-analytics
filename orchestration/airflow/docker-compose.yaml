@@ -4,7 +4,12 @@
 # ==============================================================================
 
 x-airflow-common: &airflow-common
-  image: apache/airflow:2.10.5-python3.11
+  image: ${GEOPULSE_AIRFLOW_IMAGE:-geopulse-airflow:2.10.5-python3.11}
+  build:
+    context: .
+    dockerfile: Dockerfile
+    args:
+      AIRFLOW_BASE_IMAGE: apache/airflow:2.10.5-python3.11
   env_file:
     - .env
   environment:
@@ -17,13 +22,11 @@ x-airflow-common: &airflow-common
     AIRFLOW__API__AUTH_BACKENDS: airflow.api.auth.backend.basic_auth,airflow.api.auth.backend.session
     GEOPULSE_PROJECT_ROOT: /opt/geopulse
     GEOPULSE_EXECUTION_MODE: ${GEOPULSE_EXECUTION_MODE:-dry_run}
+    JAVA_HOME: /usr/lib/jvm/default-java
+    PYSPARK_PYTHON: python3
+    PYSPARK_DRIVER_PYTHON: python3
+    SPARK_LOCAL_IP: 127.0.0.1
     PYTHONPATH: /opt/geopulse
-    SNOWFLAKE_ACCOUNT: ${SNOWFLAKE_ACCOUNT:-}
-    SNOWFLAKE_USER: ${SNOWFLAKE_USER:-}
-    SNOWFLAKE_PASSWORD: ${SNOWFLAKE_PASSWORD:-}
-    SNOWFLAKE_WAREHOUSE: ${SNOWFLAKE_WAREHOUSE:-COMPUTE_WH}
-    SNOWFLAKE_DATABASE: ${SNOWFLAKE_DATABASE:-GEOPULSE_DB}
-    SNOWFLAKE_ROLE: ${SNOWFLAKE_ROLE:-}
   volumes:
     - ./dags:/opt/airflow/dags
     - ../..:/opt/geopulse

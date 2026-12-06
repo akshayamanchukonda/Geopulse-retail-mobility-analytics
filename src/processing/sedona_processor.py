@@ -26,22 +26,28 @@ def configure_java_runtime(java_home_path: Optional[str] = None) -> str:
     """
     default_jdk11 = r"C:\Program Files\Eclipse Adoptium\jdk-11.0.33.10-hotspot"
     default_jdk17 = r"C:\Program Files\Eclipse Adoptium\jdk-17.0.21.9-hotspot"
+    linux_default_jdk = "/usr/lib/jvm/default-java"
 
-    # Prioritize Java 11.0.33 per Week 2 specification, with graceful fallback to Java 17
+    # Prioritize Java 11.0.33 per Week 2 specification, then Java 17, env JAVA_HOME, or Linux default
     if java_home_path and os.path.exists(java_home_path):
         target_jdk = java_home_path
     elif os.path.exists(default_jdk11):
         target_jdk = default_jdk11
     elif os.path.exists(default_jdk17):
         target_jdk = default_jdk17
+    elif os.environ.get("JAVA_HOME") and os.path.exists(os.environ["JAVA_HOME"]):
+        target_jdk = os.environ["JAVA_HOME"]
+    elif os.path.exists(linux_default_jdk):
+        target_jdk = linux_default_jdk
     else:
         target_jdk = os.environ.get("JAVA_HOME", "")
 
     if target_jdk and os.path.exists(target_jdk):
         os.environ["JAVA_HOME"] = target_jdk
         jdk_bin = os.path.join(target_jdk, "bin")
-        if jdk_bin not in os.environ.get("PATH", ""):
-            os.environ["PATH"] = jdk_bin + ";" + os.environ.get("PATH", "")
+        current_path = os.environ.get("PATH", "")
+        if jdk_bin not in current_path.split(os.pathsep):
+            os.environ["PATH"] = f"{jdk_bin}{os.pathsep}{current_path}" if current_path else jdk_bin
         logger.info(f"Process JAVA_HOME configured: {target_jdk}")
     else:
         logger.warning("No Eclipse Adoptium JDK found; using default system Java runtime.")

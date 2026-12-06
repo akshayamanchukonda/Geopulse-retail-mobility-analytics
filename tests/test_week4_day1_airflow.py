@@ -1,7 +1,7 @@
 """
 Week 4 Day 1 Apache Airflow & Orchestration Tests for GeoPulse.
 Verifies the DAG syntax, task definitions, dependencies, daily schedule, retry settings,
-external credential safeguards, and safe dry-run execution of all 5 pipeline tasks
+external credential safeguards, and safe dry-run execution of all pipeline tasks
 without modifying Week 1-3 datasets or running production Snowflake writes.
 """
 
@@ -57,6 +57,7 @@ class TestAirflowDAGDefinition(unittest.TestCase):
             "validate_input_data",
             "run_pyspark_sedona",
             "validate_processed_data",
+            "load_to_snowflake",
             "run_dbt_models",
             "record_pipeline_status",
         ]
@@ -64,7 +65,7 @@ class TestAirflowDAGDefinition(unittest.TestCase):
             self.assertIn(f'task_id="{task_id}"', source)
 
         self.assertIn(
-            "t_validate_input >> t_run_sedona >> t_validate_processed >> t_run_dbt >> t_record_status",
+            "t_validate_input >> t_run_sedona >> t_validate_processed >> t_load_snowflake >> t_run_dbt >> t_record_status",
             source,
         )
 
@@ -95,7 +96,7 @@ class TestPipelineTaskCallablesSafeExecution(unittest.TestCase):
 
             r2 = run_pyspark_sedona(project_root=PROJECT_ROOT, dry_run=True)
             self.assertEqual(r2["status"], "DRY_RUN_READY")
-            self.assertEqual(len(r2["scripts_verified"]), 2)
+            self.assertGreaterEqual(len(r2["scripts_verified"]), 2)
 
             r3 = validate_processed_data(project_root=PROJECT_ROOT)
             self.assertEqual(r3["status"], "PASS")

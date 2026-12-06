@@ -1,7 +1,8 @@
 """
-GeoPulse Daily Geospatial Pipeline DAG (Week 4 Day 1).
+GeoPulse Daily Geospatial Pipeline DAG (Week 4 Day 1–2).
 Orchestrates input validation, PySpark/Apache Sedona spatial processing, processed
-output verification, dbt model/test execution, and run status recording.
+output verification, idempotent Snowflake RAW loading, dbt model/test execution,
+and run status recording.
 """
 
 from datetime import datetime, timedelta, timezone
@@ -19,6 +20,7 @@ if str(_DEFAULT_ROOT) not in sys.path:
     sys.path.insert(0, str(_DEFAULT_ROOT))
 
 from src.orchestration.pipeline_tasks import (  # noqa: E402
+    load_to_snowflake,
     record_pipeline_status,
     run_dbt_models,
     run_pyspark_sedona,
@@ -40,13 +42,13 @@ DEFAULT_ARGS = {
 
 with DAG(
     dag_id="geopulse_daily_pipeline",
-    description="Daily orchestration for GeoPulse GPS validation, PySpark/Sedona spatial joins, and dbt Snowflake models.",
+    description="Daily orchestration for GeoPulse GPS validation, PySpark/Sedona spatial joins, Snowflake ingestion, and dbt models.",
     default_args=DEFAULT_ARGS,
     start_date=datetime(2026, 11, 12, tzinfo=timezone.utc),
     schedule="@daily",
     catchup=False,
     max_active_runs=1,
-    tags=["geopulse", "geospatial", "pyspark", "sedona", "dbt", "daily"],
+    tags=["geopulse", "geospatial", "pyspark", "sedona", "snowflake", "dbt", "daily"],
 ) as dag:
     t_validate_input = PythonOperator(
         task_id="validate_input_data",
@@ -63,6 +65,11 @@ with DAG(
         python_callable=validate_processed_data,
     )
 
+    t_load_snowflake = PythonOperator(
+        task_id="load_to_snowflake",
+        python_callable=load_to_snowflake,
+    )
+
     t_run_dbt = PythonOperator(
         task_id="run_dbt_models",
         python_callable=run_dbt_models,
@@ -74,4 +81,4 @@ with DAG(
         trigger_rule=TriggerRule.ALL_DONE,
     )
 
-    t_validate_input >> t_run_sedona >> t_validate_processed >> t_run_dbt >> t_record_status
+    t_validate_input >> t_run_sedona >> t_validate_processed >> t_load_snowflake >> t_run_dbt >> t_record_status

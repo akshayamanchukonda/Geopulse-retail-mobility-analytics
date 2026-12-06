@@ -1,0 +1,6 @@
+# GeoPulse Airflow worker runtime dependencies (aligned with Airflow 2.10.5 constraints)
+pyspark==3.5.4
+apache-sedona==1.9.1
+shapely>=2.0.0
+pyarrow>=14.0.0
+snowflake-connector-python>=3.5.0
