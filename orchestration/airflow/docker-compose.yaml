@@ -22,6 +22,8 @@ x-airflow-common: &airflow-common
     AIRFLOW__API__AUTH_BACKENDS: airflow.api.auth.backend.basic_auth,airflow.api.auth.backend.session
     GEOPULSE_PROJECT_ROOT: /opt/geopulse
     GEOPULSE_EXECUTION_MODE: ${GEOPULSE_EXECUTION_MODE:-dry_run}
+    GEOPULSE_DBT_BIN: /opt/dbt_venv/bin/dbt
+    GEOPULSE_DBT_SELECT: ${GEOPULSE_DBT_SELECT:-stg_catchment_matches+}
     JAVA_HOME: /usr/lib/jvm/default-java
     PYSPARK_PYTHON: python3
     PYSPARK_DRIVER_PYTHON: python3

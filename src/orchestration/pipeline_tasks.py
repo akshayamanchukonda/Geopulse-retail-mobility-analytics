@@ -9,13 +9,18 @@ from datetime import datetime, timezone
 import json
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import sys
+import tempfile
 from typing import Any, Dict, List, Optional
 
 from src.utils.logger import get_logger
 
 logger = get_logger("pipeline_tasks")
+
+DEFAULT_DBT_SELECT = "stg_catchment_matches+"
+DBT_CLI_TIMEOUT_SECONDS = 1200
 
 REQUIRED_STORE_COLUMNS = ("poi_id", "poi_name", "latitude", "longitude", "radius_meters")
 
@@ -323,13 +328,133 @@ def load_to_snowflake(
     return load_catchment_matches_to_snowflake(csv_path=target_csv, dry_run=dry_run)
 
 
+def _redact_text(text: Any) -> str:
+    """Redact credentials, passwords, tokens, and keys from subprocess or exception output."""
+    if text is None:
+        return ""
+    raw = str(text)
+    if not raw:
+        return ""
+    _ensure_root_on_sys_path(get_project_root())
+    try:
+        from backend.snowflake_client import redact_sensitive_text
+
+        cleaned = redact_sensitive_text(raw)
+    except Exception:
+        cleaned = raw
+
+    for env_key in (
+        "SNOWFLAKE_PASSWORD",
+        "SNOWFLAKE_PRIVATE_KEY",
+        "MAPBOX_API_KEY",
+        "AIRFLOW__CORE__FERNET_KEY",
+        "_AIRFLOW_WWW_USER_PASSWORD",
+    ):
+        secret_val = os.getenv(env_key)
+        if secret_val:
+            cleaned = cleaned.replace(secret_val, "***REDACTED***")
+    return cleaned
+
+
+def _resolve_dbt_binary() -> str:
+    """Resolve the dbt CLI binary from GEOPULSE_DBT_BIN, active Python env, or PATH."""
+    explicit_bin = (os.getenv("GEOPULSE_DBT_BIN") or "").strip()
+    if explicit_bin:
+        return explicit_bin
+
+    exe_name = "dbt.exe" if os.name == "nt" else "dbt"
+    venv_sibling = Path(sys.executable).resolve().parent / exe_name
+    if venv_sibling.exists():
+        return str(venv_sibling)
+
+    container_dbt = Path("/opt/dbt_venv/bin/dbt")
+    if container_dbt.exists():
+        return str(container_dbt)
+
+    which_dbt = shutil.which("dbt")
+    return which_dbt or "dbt"
+
+
+def _resolve_dbt_selection(select: Optional[str] = None) -> str:
+    """Resolve the topological dbt node selection for daily pipeline execution."""
+    if select and select.strip():
+        return select.strip()
+    env_select = (os.getenv("GEOPULSE_DBT_SELECT") or "").strip()
+    return env_select or DEFAULT_DBT_SELECT
+
+
+def _build_dbt_subprocess_env(
+    home_dir: Optional[Path] = None,
+    profiles_dir: Optional[Path] = None,
+) -> Dict[str, str]:
+    """Build sanitized subprocess environment for dbt CLI execution."""
+    env = os.environ.copy()
+    env["DBT_SEND_ANONYMOUS_USAGE_STATS"] = "false"
+    if profiles_dir is not None:
+        env["DBT_PROFILES_DIR"] = str(profiles_dir)
+    if home_dir is not None:
+        home_dir.mkdir(parents=True, exist_ok=True)
+        env["HOME"] = str(home_dir)
+        env["USERPROFILE"] = str(home_dir)
+    return env
+
+
+def _parse_dbt_ls_nodes(stdout: str) -> List[str]:
+    """Extract selected model/test node names from `dbt ls --output name` output."""
+    nodes: List[str] = []
+    for raw_line in (stdout or "").splitlines():
+        line = raw_line.strip()
+        if not line:
+            continue
+        # dbt prints timestamped log lines (e.g. '17:49:00  Running with dbt=...')
+        if len(line) >= 8 and line[2] == ":" and line[5] == ":":
+            continue
+        if line.startswith(("Running with dbt=", "Registered adapter:", "Found ")):
+            continue
+        nodes.append(line)
+    return nodes
+
+
+def _run_dbt_cli(
+    cmd: List[str],
+    cwd: Path,
+    env: Dict[str, str],
+    timeout: int = DBT_CLI_TIMEOUT_SECONDS,
+) -> subprocess.CompletedProcess:
+    """Execute a dbt CLI command with secret-redacted failure reporting."""
+    try:
+        proc = subprocess.run(
+            cmd,
+            cwd=str(cwd),
+            env=env,
+            capture_output=True,
+            text=True,
+            timeout=timeout,
+        )
+    except FileNotFoundError as exc:
+        raise FileNotFoundError(
+            f"dbt CLI executable not found ({cmd[0]}). Install dbt-snowflake or configure GEOPULSE_DBT_BIN."
+        ) from exc
+
+    if proc.returncode != 0:
+        combined = "\n".join(part for part in (proc.stdout, proc.stderr) if part).strip()
+        redacted = _redact_text(combined[-1200:] if combined else f"exit code {proc.returncode}")
+        logger.error("dbt CLI failed (exit=%s): %s", proc.returncode, redacted)
+        raise RuntimeError(f"dbt CLI failed (exit={proc.returncode}): {redacted}")
+    return proc
+
+
 def run_dbt_models(
     project_root: Optional[Path] = None,
     dry_run: Optional[bool] = None,
+    select: Optional[str] = None,
+    profiles_dir: Optional[Path] = None,
+    target: Optional[str] = None,
     **_: Any,
 ) -> Dict[str, Any]:
     """
-    Prepare (or in live mode, run `dbt run && dbt test`) for `dbt_geopulse`.
+    Validate (`dbt parse` + `dbt ls`) in dry-run mode or execute topological
+    `dbt build --select <selection>` in live mode against Snowflake.
     Never executes live Snowflake writes during safe dry-run validation mode.
     """
     root = Path(project_root or get_project_root())
@@ -343,37 +468,188 @@ def run_dbt_models(
     if len(model_files) == 0:
         raise ValueError(f"No SQL model files found in {dbt_dir / 'models'}")
 
+    packages_yml = dbt_dir / "packages.yml"
+    if packages_yml.exists() and not (dbt_dir / "dbt_packages" / "dbt_utils").exists():
+        raise FileNotFoundError(
+            f"Missing installed dbt packages under {dbt_dir / 'dbt_packages' / 'dbt_utils'}. Run `dbt deps`."
+        )
+
     safe_mode = is_dry_run_mode(dry_run)
-    dbt_bin = os.getenv("GEOPULSE_DBT_BIN", "dbt")
+    dbt_bin = _resolve_dbt_binary()
+    selection = _resolve_dbt_selection(select)
+
     if safe_mode:
+        with tempfile.TemporaryDirectory(prefix="geopulse_dbt_dryrun_") as tmpdir:
+            tmp = Path(tmpdir)
+            tmp_home = tmp / "home"
+            tmp_target = tmp / "target"
+            tmp_logs = tmp / "logs"
+
+            explicit_profiles = Path(profiles_dir) if profiles_dir is not None else None
+            if explicit_profiles is not None and (explicit_profiles / "profiles.yml").exists():
+                effective_profiles = explicit_profiles
+                profiles_source = str(explicit_profiles / "profiles.yml")
+            elif (dbt_dir / "profiles.yml").exists():
+                effective_profiles = dbt_dir
+                profiles_source = "dbt_geopulse/profiles.yml"
+            else:
+                effective_profiles = tmp / "profiles"
+                effective_profiles.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(profiles_example, effective_profiles / "profiles.yml")
+                profiles_source = "temporary_copy_of_profiles.yml.example"
+
+            env = _build_dbt_subprocess_env(home_dir=tmp_home, profiles_dir=effective_profiles)
+            common_flags = [
+                "--project-dir",
+                str(dbt_dir),
+                "--profiles-dir",
+                str(effective_profiles),
+                "--target-path",
+                str(tmp_target),
+                "--log-path",
+                str(tmp_logs),
+            ]
+            if target:
+                common_flags.extend(["--target", target])
+
+            parse_cmd = [dbt_bin, "parse", *common_flags, "--no-write-json"]
+            parse_proc = _run_dbt_cli(parse_cmd, cwd=dbt_dir, env=env)
+
+            ls_cmd = [
+                dbt_bin,
+                "ls",
+                "--select",
+                selection,
+                *common_flags,
+                "--output",
+                "name",
+                "--resource-type",
+                "model",
+                "--resource-type",
+                "test",
+            ]
+            ls_proc = _run_dbt_cli(ls_cmd, cwd=dbt_dir, env=env)
+            selected_nodes = _parse_dbt_ls_nodes(ls_proc.stdout)
+            if not selected_nodes:
+                raise RuntimeError(f"dbt ls returned no selected nodes for selector '{selection}'")
+
+        planned_build = f"{dbt_bin} build --select {selection} --project-dir {dbt_dir}"
+        logger.info(
+            "dbt dry-run offline validation passed (select=%s, selected_nodes=%s)",
+            selection,
+            len(selected_nodes),
+        )
         return {
             "status": "DRY_RUN_READY",
+            "execution_mode": "dry_run",
             "dbt_dir": str(dbt_dir),
+            "dbt_bin": dbt_bin,
+            "select": selection,
             "model_count": len(model_files),
-            "planned_commands": [f"{dbt_bin} run", f"{dbt_bin} test"],
+            "selected_node_count": len(selected_nodes),
+            "selected_nodes": selected_nodes,
+            "profiles_source": profiles_source,
+            "snowflake_connections_opened": False,
+            "parse_exit_code": parse_proc.returncode,
+            "ls_exit_code": ls_proc.returncode,
+            "planned_commands": [planned_build],
             "checked_at_utc": datetime.now(timezone.utc).isoformat(),
         }
 
+    # Live execution requires explicit credentials and profiles.yml (never profiles.yml.example).
+    env_profiles = (os.getenv("DBT_PROFILES_DIR") or "").strip()
+    effective_profiles = Path(profiles_dir or env_profiles or dbt_dir)
+    if not (effective_profiles / "profiles.yml").exists():
+        raise FileNotFoundError(
+            f"Live dbt execution requires profiles.yml in {effective_profiles} (do not rely on profiles.yml.example)."
+        )
     if not os.getenv("SNOWFLAKE_PASSWORD"):
         raise RuntimeError("SNOWFLAKE_PASSWORD must be configured externally before live dbt execution.")
 
-    for subcmd in ("run", "test"):
-        proc = subprocess.run(
-            [dbt_bin, subcmd, "--project-dir", str(dbt_dir)],
-            cwd=str(dbt_dir),
-            capture_output=True,
-            text=True,
-            timeout=1200,
-        )
-        if proc.returncode != 0:
-            raise RuntimeError(f"dbt {subcmd} failed ({proc.returncode}): {proc.stderr[-800:]}")
+    env = _build_dbt_subprocess_env(profiles_dir=effective_profiles)
+    build_cmd = [
+        dbt_bin,
+        "build",
+        "--select",
+        selection,
+        "--project-dir",
+        str(dbt_dir),
+        "--profiles-dir",
+        str(effective_profiles),
+    ]
+    if target:
+        build_cmd.extend(["--target", target])
 
+    proc = _run_dbt_cli(build_cmd, cwd=dbt_dir, env=env)
+    output_tail = _redact_text((proc.stdout or "")[-1200:])
+    logger.info("dbt build succeeded (select=%s, exit=%s)", selection, proc.returncode)
     return {
         "status": "EXECUTED",
+        "execution_mode": "live",
         "dbt_dir": str(dbt_dir),
+        "dbt_bin": dbt_bin,
+        "select": selection,
         "model_count": len(model_files),
+        "command": " ".join(build_cmd),
+        "exit_code": proc.returncode,
+        "output_tail": output_tail,
         "executed_at_utc": datetime.now(timezone.utc).isoformat(),
     }
+
+
+def on_task_failure_callback(
+    context: Dict[str, Any],
+    project_root: Optional[Path] = None,
+) -> Dict[str, Any]:
+    """
+    Credential-free Airflow task failure callback.
+    Logs a redacted [GEOPULSE_ALERT] line and persists a structured JSON alert artifact
+    under gitignored `logs/airflow_alerts/`.
+    """
+    root = Path(project_root or get_project_root())
+    alerts_dir = root / "logs" / "airflow_alerts"
+    alerts_dir.mkdir(parents=True, exist_ok=True)
+
+    ti = context.get("task_instance") or context.get("ti")
+    dag = context.get("dag")
+    dag_run = context.get("dag_run")
+    task = context.get("task")
+
+    dag_id = str(getattr(dag, "dag_id", None) or getattr(dag_run, "dag_id", None) or "geopulse_daily_pipeline")
+    task_id = str(getattr(ti, "task_id", None) or getattr(task, "task_id", None) or context.get("task_id") or "unknown_task")
+    run_id = str(getattr(dag_run, "run_id", None) or context.get("run_id") or "manual")
+    try_number = getattr(ti, "try_number", context.get("try_number"))
+    log_url = _redact_text(getattr(ti, "log_url", None) or context.get("log_url") or "")
+    redacted_error = _redact_text(context.get("exception") or context.get("reason") or "Task failed")
+
+    payload = {
+        "alert_type": "AIRFLOW_TASK_FAILURE",
+        "dag_id": dag_id,
+        "task_id": task_id,
+        "run_id": run_id,
+        "try_number": try_number,
+        "execution_mode": "dry_run" if is_dry_run_mode() else "live",
+        "error": redacted_error,
+        "log_url": log_url,
+        "recorded_at_utc": datetime.now(timezone.utc).isoformat(),
+    }
+
+    safe_run = "".join(c if c.isalnum() or c in {"-", "_"} else "_" for c in run_id)
+    safe_task = "".join(c if c.isalnum() or c in {"-", "_"} else "_" for c in task_id)
+    ts_compact = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    out_path = alerts_dir / f"{safe_run}_{safe_task}_{ts_compact}.json"
+    out_path.write_text(json.dumps(payload, indent=2), encoding="utf-8")
+
+    logger.error(
+        "[GEOPULSE_ALERT] dag=%s task=%s run_id=%s try=%s alert_file=%s error=%s",
+        dag_id,
+        task_id,
+        run_id,
+        try_number,
+        out_path,
+        redacted_error,
+    )
+    return payload
 
 
 def record_pipeline_status(

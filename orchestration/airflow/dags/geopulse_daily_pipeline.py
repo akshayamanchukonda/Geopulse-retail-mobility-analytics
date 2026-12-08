@@ -1,8 +1,8 @@
 """
-GeoPulse Daily Geospatial Pipeline DAG (Week 4 Day 1–2).
+GeoPulse Daily Geospatial Pipeline DAG (Week 4 Day 1–3).
 Orchestrates input validation, PySpark/Apache Sedona spatial processing, processed
-output verification, idempotent Snowflake RAW loading, dbt model/test execution,
-and run status recording.
+output verification, idempotent Snowflake RAW loading, topological dbt model/test
+execution, failure alert callbacks, and run status recording.
 """
 
 from datetime import datetime, timedelta, timezone
@@ -21,6 +21,7 @@ if str(_DEFAULT_ROOT) not in sys.path:
 
 from src.orchestration.pipeline_tasks import (  # noqa: E402
     load_to_snowflake,
+    on_task_failure_callback,
     record_pipeline_status,
     run_dbt_models,
     run_pyspark_sedona,
@@ -37,6 +38,7 @@ DEFAULT_ARGS = {
     "retries": 2,
     "retry_delay": timedelta(minutes=5),
     "execution_timeout": timedelta(minutes=30),
+    "on_failure_callback": on_task_failure_callback,
 }
 
 
@@ -48,6 +50,7 @@ with DAG(
     schedule="@daily",
     catchup=False,
     max_active_runs=1,
+    on_failure_callback=on_task_failure_callback,
     tags=["geopulse", "geospatial", "pyspark", "sedona", "snowflake", "dbt", "daily"],
 ) as dag:
     t_validate_input = PythonOperator(
