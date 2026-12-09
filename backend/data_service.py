@@ -14,6 +14,14 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from config.settings import DATA_DIR, PROCESSED_DATA_DIR, REFERENCE_DATA_DIR
 from backend.snowflake_client import get_snowflake_status, query_snowflake_readonly
+from src.processing.h3_aggregator import (
+    DEFAULT_H3_RESOLUTION,
+    aggregate_h3_from_csv,
+    aggregate_h3_from_rows,
+    normalize_classification,
+    validate_h3_resolution,
+    validate_hour,
+)
 
 
 VALID_CLASSIFICATIONS = {"STRICT_GEOFENCE", "CATCHMENT"}
@@ -1114,6 +1122,139 @@ def get_store_comparison_response(
     }
     if data_source == "snowflake":
         response["tables"] = tables_used
+    else:
+        response["fallback_reason"] = fallback_reason
+    return response
+
+
+@lru_cache(maxsize=64)
+def _cached_local_h3_cells(
+    resolution: int,
+    hour: Optional[int],
+    visit_date: Optional[str],
+    classification: str,
+    poi_id: Optional[str],
+    include_boundary: bool,
+) -> Tuple[Dict[str, Any], ...]:
+    """Cache local H3 aggregations per filter tuple so interactive hour scrubbing stays instant."""
+    catchment_path = PROCESSED_DATA_DIR / "gps_catchment_matches.csv"
+    store_map = _store_lookup_map()
+    if catchment_path.exists():
+        cells = aggregate_h3_from_csv(
+            csv_path=catchment_path,
+            resolution=resolution,
+            hour=hour,
+            visit_date=visit_date,
+            classification=classification,
+            poi_id=poi_id,
+            store_lookup=store_map,
+            include_boundary=include_boundary,
+        )
+    else:
+        sample_rows = _load_local_gps_and_overlap_cache().get("pings_sample", [])
+        cells = aggregate_h3_from_rows(
+            rows=sample_rows,
+            resolution=resolution,
+            hour=hour,
+            visit_date=visit_date,
+            classification=classification,
+            poi_id=poi_id,
+            store_lookup=store_map,
+            include_boundary=include_boundary,
+        )
+    return tuple(cells)
+
+
+def get_h3_aggregation_response(
+    resolution: int = DEFAULT_H3_RESOLUTION,
+    hour: Optional[int] = None,
+    visit_date: Optional[str] = None,
+    classification: str = "STRICT_GEOFENCE",
+    poi_id: Optional[str] = None,
+    include_boundary: bool = False,
+) -> Dict[str, Any]:
+    """
+    Return deduplicated H3 hexagonal spatial aggregations for the selected corridor filters.
+    Reads read-only Snowflake staging rows when live Snowflake is active; otherwise aggregates
+    from cached local catchment telemetry with full strict-vs-catchment separation.
+    """
+    res = validate_h3_resolution(resolution)
+    target_hour = validate_hour(hour)
+    cls = normalize_classification(classification)
+    target_date = visit_date.strip() if visit_date else None
+    target_poi = poi_id.strip() if poi_id else None
+
+    where = ["LATITUDE IS NOT NULL", "LONGITUDE IS NOT NULL"]
+    params: List[Any] = []
+    if target_date:
+        where.append("VISIT_DATE = TO_DATE(%s, 'YYYY-MM-DD')")
+        params.append(target_date)
+    if target_hour is not None:
+        where.append("VISIT_HOUR = %s")
+        params.append(target_hour)
+    if target_poi:
+        where.append("MATCHED_POI_ID = %s")
+        params.append(target_poi)
+
+    sql = (
+        "SELECT DEVICE_ID, LATITUDE, LONGITUDE, "
+        "TO_VARCHAR(VISIT_DATE, 'YYYY-MM-DD') AS VISIT_DATE, VISIT_HOUR, "
+        "MATCHED_POI_ID, MATCHED_POI_NAME, IS_INSIDE_STORE_GEOFENCE "
+        "FROM GEOPULSE_DB.STAGING.STG_CATCHMENT_MATCHES "
+        f"WHERE {' AND '.join(where)}"
+    )
+    sf_rows, err = query_snowflake_readonly(sql, tuple(params))
+    if sf_rows is not None:
+        cells = aggregate_h3_from_rows(
+            rows=sf_rows,
+            resolution=res,
+            hour=target_hour,
+            visit_date=target_date,
+            classification=cls,
+            poi_id=target_poi,
+            store_lookup=_store_lookup_map(),
+            include_boundary=include_boundary,
+        )
+        data_source = "snowflake"
+        fallback_reason = None
+    else:
+        cells = [
+            dict(cell)
+            for cell in _cached_local_h3_cells(
+                res,
+                target_hour,
+                target_date,
+                cls,
+                target_poi,
+                include_boundary,
+            )
+        ]
+        data_source = "local_fallback"
+        fallback_reason = err
+
+    total_observations = sum(c["observation_count"] for c in cells)
+    max_unique = max((c["unique_visitors"] for c in cells), default=0)
+    total_cell_visitor_visits = sum(c["unique_visitors"] for c in cells)
+
+    response: Dict[str, Any] = {
+        "data_source": data_source,
+        "retrieved_at_utc": _utc_now_iso(),
+        "classification": cls,
+        "resolution": res,
+        "hour": target_hour,
+        "date": target_date,
+        "poi_id": target_poi,
+        "count": len(cells),
+        "summary": {
+            "total_cells": len(cells),
+            "total_observations": total_observations,
+            "max_unique_visitors": max_unique,
+            "total_cell_visitor_visits": total_cell_visitor_visits,
+        },
+        "hexagons": cells,
+    }
+    if data_source == "snowflake":
+        response["table"] = "GEOPULSE_DB.STAGING.STG_CATCHMENT_MATCHES"
     else:
         response["fallback_reason"] = fallback_reason
     return response

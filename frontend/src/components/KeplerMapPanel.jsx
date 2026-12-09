@@ -40,6 +40,7 @@ export default function KeplerMapPanel({
   catchmentGeoJson,
   hourlyRecords,
   overlapRecords,
+  h3Records = [],
   visibleLayers
 }) {
   const dispatch = useDispatch();
@@ -78,9 +79,10 @@ export default function KeplerMapPanel({
         catchmentGeoJson,
         hourlyRecords,
         overlapRecords,
+        h3Records,
         visibleLayers
       }),
-    [gpsRecords, storeRecords, catchmentGeoJson, hourlyRecords, overlapRecords, visibleLayers]
+    [gpsRecords, storeRecords, catchmentGeoJson, hourlyRecords, overlapRecords, h3Records, visibleLayers]
   );
 
   useEffect(() => {

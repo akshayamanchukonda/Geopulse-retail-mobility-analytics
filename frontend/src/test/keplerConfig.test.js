@@ -3,6 +3,7 @@ import {
   buildKeplerDatasetsAndConfig,
   filterValidCatchmentGeoJson,
   filterValidGpsRows,
+  filterValidH3Rows,
   filterValidOverlapRows,
   filterValidStoreRows,
   isValidCoordinate
@@ -97,6 +98,25 @@ describe('GeoPulse Kepler.gl data validation and layer builder', () => {
           store_b_overlap_pct: 75.28,
           jaccard_overlap_pct: 68.37
         }
+      ]),
+      h3Records: filterValidH3Rows([
+        {
+          h3_index: '8a2a100d2c27fff',
+          resolution: 10,
+          center_lat: 40.750596,
+          center_lon: -73.988812,
+          unique_visitors: 65,
+          strict_unique_visitors: 65,
+          catchment_unique_visitors: 67,
+          observation_count: 11950,
+          primary_poi_id: 'POI_APPLE_02',
+          primary_poi_name: 'Apple Store Retail'
+        },
+        {
+          h3_index: '',
+          unique_visitors: 10,
+          observation_count: 10
+        }
       ])
     });
 
@@ -105,16 +125,22 @@ describe('GeoPulse Kepler.gl data validation and layer builder', () => {
       'store_locations',
       'catchment_areas',
       'hourly_activity',
-      'store_overlap'
+      'store_overlap',
+      'h3_hexagons'
     ]);
-    expect(result.config.config.visState.layers).toHaveLength(5);
+    expect(result.config.config.visState.layers).toHaveLength(6);
     expect(result.config.config.visState.layerOrder).toEqual([
+      'layer_h3_hexagons',
       'layer_store_locations',
       'layer_store_overlap',
       'layer_hourly_activity',
       'layer_gps_movements',
       'layer_catchment_areas'
     ]);
+    const h3Layer = result.config.config.visState.layers[0];
+    expect(h3Layer.type).toBe('hexagonId');
+    expect(h3Layer.config.columns).toEqual({ hex_id: 'h3_index' });
+    expect(h3Layer.config.visConfig.enable3d).toBe(true);
     expect(result.config.config.mapStyle.styleType).toBe('openfreemap_dark');
     expect(OPENFREEMAP_DARK_STYLE.url).toBe('https://tiles.openfreemap.org/styles/dark');
     expect(JSON.stringify(OPENFREEMAP_MAP_STYLES)).not.toContain('cartocdn.com');

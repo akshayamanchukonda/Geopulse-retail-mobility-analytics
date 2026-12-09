@@ -75,18 +75,37 @@ export function filterValidOverlapRows(records = [], poiId = '') {
     }));
 }
 
+export function filterValidH3Rows(records = [], poiId = '') {
+  return (records || []).filter((r) => {
+    if (!r || typeof r.h3_index !== 'string' || r.h3_index.trim() === '') return false;
+    if (poiId && r.primary_poi_id && r.primary_poi_id !== poiId) {
+      const assoc = Array.isArray(r.associated_stores)
+        ? r.associated_stores.some((s) => s.poi_id === poiId)
+        : false;
+      if (!assoc) return false;
+    }
+    const visitors = Number(r.unique_visitors ?? 0);
+    const obs = Number(r.observation_count ?? 0);
+    if (!Number.isFinite(visitors) || visitors < 0) return false;
+    if (!Number.isFinite(obs) || obs < 0) return false;
+    return true;
+  });
+}
+
 export function buildKeplerDatasetsAndConfig({
   gpsRecords = [],
   storeRecords = [],
   catchmentGeoJson = { type: 'FeatureCollection', features: [] },
   hourlyRecords = [],
   overlapRecords = [],
+  h3Records = [],
   visibleLayers = {
     gps: true,
     stores: true,
     catchments: true,
     hourly: true,
-    overlap: true
+    overlap: true,
+    h3: true
   }
 }) {
   const datasets = [];
@@ -141,8 +160,50 @@ export function buildKeplerDatasetsAndConfig({
     }
   }
 
+  if (h3Records.length > 0) {
+    const processedH3 = processRowObject(h3Records);
+    if (processedH3) {
+      datasets.push({
+        info: { id: 'h3_hexagons', label: 'F. H3 3D Hexagons' },
+        data: processedH3
+      });
+    }
+  }
+
   // Kepler renders index 0 at the highest z-order (top) and the last index at the bottom.
   const layers = [
+    {
+      id: 'layer_h3_hexagons',
+      type: 'hexagonId',
+      config: {
+        dataId: 'h3_hexagons',
+        label: 'F. H3 3D Hexagons',
+        color: [249, 115, 22],
+        columns: { hex_id: 'h3_index' },
+        isVisible: Boolean(visibleLayers.h3),
+        visConfig: {
+          opacity: 0.78,
+          colorRange: {
+            name: 'GeoPulse H3 Density',
+            type: 'sequential',
+            category: 'Custom',
+            colors: ['#0ea5e9', '#22d3ee', '#10b981', '#f59e0b', '#f97316', '#f43f5e']
+          },
+          coverage: 0.88,
+          enable3d: true,
+          elevationScale: 8,
+          sizeRange: [0, 500],
+          filled: true,
+          outline: false
+        }
+      },
+      visualChannels: {
+        colorField: { name: 'unique_visitors', type: 'integer' },
+        colorScale: 'quantile',
+        sizeField: { name: 'unique_visitors', type: 'integer' },
+        sizeScale: 'linear'
+      }
+    },
     {
       id: 'layer_store_locations',
       type: 'point',
@@ -301,6 +362,14 @@ export function buildKeplerDatasetsAndConfig({
                 { name: 'store_a_pct_metric', format: null },
                 { name: 'store_b_pct_metric', format: null },
                 { name: 'jaccard_pct_metric', format: null }
+              ],
+              h3_hexagons: [
+                { name: 'h3_index', format: null },
+                { name: 'unique_visitors', format: null },
+                { name: 'strict_unique_visitors', format: null },
+                { name: 'catchment_unique_visitors', format: null },
+                { name: 'observation_count', format: null },
+                { name: 'primary_poi_name', format: null }
               ]
             }
           }
@@ -310,7 +379,7 @@ export function buildKeplerDatasetsAndConfig({
         latitude: 40.7503,
         longitude: -73.9883,
         zoom: 15.2,
-        pitch: 35,
+        pitch: 45,
         bearing: 0
       },
       mapStyle: {

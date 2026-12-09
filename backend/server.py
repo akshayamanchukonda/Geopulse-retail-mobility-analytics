@@ -17,12 +17,14 @@ from urllib.parse import parse_qs, urlparse
 from backend.data_service import (
     get_catchments_response,
     get_gps_movements_response,
+    get_h3_aggregation_response,
     get_hourly_visitors_response,
     get_store_comparison_response,
     get_store_overlap_response,
     get_stores_response,
     get_summary_response,
 )
+from src.processing.h3_aggregator import DEFAULT_H3_RESOLUTION
 from backend.snowflake_client import get_snowflake_status, redact_sensitive_text
 
 
@@ -132,6 +134,23 @@ def route_api_request(path: str, query: Dict[str, list]) -> tuple[int, Dict[str,
             sort_by=sort_by,
             order=order,
             visit_date=visit_date,
+        )
+    if path == "/api/h3-aggregation":
+        res_param = _parse_int_param(query, "resolution")
+        resolution = DEFAULT_H3_RESOLUTION if res_param is None else res_param
+        hour = _parse_int_param(query, "hour")
+        visit_date = _parse_date_param(query, "date")
+        classification = _parse_str_param(query, "classification") or "STRICT_GEOFENCE"
+        poi_id = _parse_str_param(query, "poi_id")
+        include_boundary_raw = (_parse_str_param(query, "include_boundary") or "false").lower()
+        include_boundary = include_boundary_raw in {"1", "true", "yes"}
+        return 200, get_h3_aggregation_response(
+            resolution=resolution,
+            hour=hour,
+            visit_date=visit_date,
+            classification=classification,
+            poi_id=poi_id,
+            include_boundary=include_boundary,
         )
     if path == "/api/summary":
         classification = _parse_str_param(query, "classification") or "STRICT_GEOFENCE"

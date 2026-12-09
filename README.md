@@ -195,10 +195,25 @@ python src/visualization/create_kepler_map.py --file data/sample/sample_gps_ping
 ```
 *Open `visualizations/kepler_mobility_map.html` in any browser to explore GPU-accelerated 3D device paths, velocity heatmaps, and retail geofence dwell points.*
 
+### 7.1 Week 4 Live Dashboard (3D H3 Hexagons & 24-Hour Time Slider)
+Launch the local JSON API (with `/api/h3-aggregation`) and React + Kepler.gl 3.2.0 dashboard:
+```powershell
+# Terminal 1: Start Python API backend (port 8000)
+.\.venv\Scripts\python.exe -m backend.server
+
+# Terminal 2: Start Vite React + Kepler.gl dashboard (port 5173)
+cd frontend
+npm run dev
+```
+*Supports configurable H3 resolution (`Res 8–11`, default `10` via Apache Sedona `ST_H3CellIDs` / `h3`), Strict Geofence vs 500m Catchment switching, and interactive 24-hour (`00:00–23:00 UTC`) playback with `0.5x`/`1x`/`2x` speed controls.*
+
 ---
 
 ## 8. Documentation Index
 
+* [Week 4 Day 3 Airflow & dbt Final Report](reports/WEEK4_DAY3_FINAL_REPORT.md)
+* [Week 4 Day 4 H3 Spatial Aggregation & 3D Kepler Report](reports/WEEK4_DAY4_FINAL_REPORT.md)
+* [Week 4 Day 5 24-Hour Time Slider & Animation Report](reports/WEEK4_DAY5_FINAL_REPORT.md)
 * [Master Project Final Completion Report](docs/project_final_completion_report.md)
 * [Week 2 Day 3 Live Snowflake Validation Report](docs/week2_day3_live_validation_report.md)
 * [Week 2 Day 3 Hourly Visitor Analytics Architecture](docs/week2_day3_hourly_visitor_analytics.md)

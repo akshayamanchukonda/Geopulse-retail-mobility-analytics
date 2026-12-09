@@ -3,9 +3,11 @@ import { fetchAllDashboardData } from './api';
 import KeplerMapPanel from './components/KeplerMapPanel';
 import StoreComparisonChart from './components/StoreComparisonChart';
 import HourlyVisitorTrendChart from './components/HourlyVisitorTrendChart';
+import TimeSliderControl from './components/TimeSliderControl';
 import {
   filterValidCatchmentGeoJson,
   filterValidGpsRows,
+  filterValidH3Rows,
   filterValidHourlyRows,
   filterValidOverlapRows,
   filterValidStoreRows
@@ -13,6 +15,7 @@ import {
 import './App.css';
 
 const LAYER_LABELS = [
+  { key: 'h3', label: 'F. H3 3D Hexagons', shape: 'hex', color: '#f97316' },
   { key: 'gps', label: 'A. GPS Movement', shape: 'dot', color: '#22d3ee' },
   { key: 'stores', label: 'B. Store Locations (POIs)', shape: 'ring', color: '#10b981' },
   { key: 'catchments', label: 'C. 500m Catchments', shape: 'poly', color: '#38bdf8' },
@@ -85,7 +88,9 @@ export default function App() {
   const [selectedHour, setSelectedHour] = useState('');
   const [selectedCategory, setSelectedCategory] = useState('ALL');
   const [selectedPoi, setSelectedPoi] = useState('');
+  const [h3Resolution, setH3Resolution] = useState(10);
   const [visibleLayers, setVisibleLayers] = useState({
+    h3: true,
     gps: true,
     stores: true,
     catchments: true,
@@ -107,7 +112,8 @@ export default function App() {
         classification,
         date: selectedDate || null,
         hour: selectedHour === '' ? null : Number(selectedHour),
-        poiId: selectedPoi || null
+        poiId: selectedPoi || null,
+        h3Resolution
       });
       if (reqId !== loadSeqRef.current) return;
       setRawData(result);
@@ -122,7 +128,7 @@ export default function App() {
         setLoading(false);
       }
     }
-  }, [classification, selectedDate, selectedHour, selectedPoi]);
+  }, [classification, selectedDate, selectedHour, selectedPoi, h3Resolution]);
 
   useEffect(() => {
     loadData();
@@ -137,13 +143,15 @@ export default function App() {
     setSelectedHour('');
     setSelectedCategory('ALL');
     setSelectedPoi('');
+    setH3Resolution(10);
   };
 
   const hasActiveFilters =
     selectedDate !== '' ||
     selectedHour !== '' ||
     selectedCategory !== 'ALL' ||
-    selectedPoi !== '';
+    selectedPoi !== '' ||
+    h3Resolution !== 10;
 
   const allStores = rawData?.stores?.stores || [];
   const categories = useMemo(() => {
@@ -184,6 +192,15 @@ export default function App() {
   const filteredOverlap = useMemo(
     () => filterValidOverlapRows(rawData?.overlap?.records || [], selectedPoi),
     [rawData, selectedPoi]
+  );
+
+  const filteredH3 = useMemo(
+    () => filterValidH3Rows(rawData?.h3?.hexagons || [], selectedPoi),
+    [rawData, selectedPoi]
+  );
+  const h3PeakVisitors = useMemo(
+    () => filteredH3.reduce((acc, cell) => Math.max(acc, Number(cell.unique_visitors) || 0), 0),
+    [filteredH3]
   );
 
   const metrics = rawData?.summary?.metrics || {};
@@ -325,7 +342,9 @@ export default function App() {
               : metrics.selected_hour_unique_devices ?? '—'}
           </strong>
           <span className="kpi-note">
-            {selectedHour === '' ? 'Select an hour to slice' : `${classification} population`}
+            {selectedHour === ''
+              ? `${filteredH3.length} H3 cells (Res ${h3Resolution})`
+              : `${filteredH3.length} H3 cells · peak ${h3PeakVisitors} visitors`}
           </span>
         </article>
       </section>
@@ -426,12 +445,25 @@ export default function App() {
                   </option>
                 ))}
             </select>
+
+            <label htmlFor="h3-res-select">H3 Hexagon Resolution</label>
+            <select
+              id="h3-res-select"
+              value={h3Resolution}
+              onChange={(e) => setH3Resolution(Number(e.target.value))}
+              data-testid="h3-resolution-select"
+            >
+              <option value={8}>Res 8 (~461m corridor)</option>
+              <option value={9}>Res 9 (~174m block)</option>
+              <option value={10}>Res 10 (~66m store · Default)</option>
+              <option value={11}>Res 11 (~25m micro)</option>
+            </select>
           </div>
 
           <div className="panel-section">
             <div className="section-header-row">
               <h2>Map Layers &amp; Legend</h2>
-              <span className="layer-count-pill">{visibleLayerCount}/5</span>
+              <span className="layer-count-pill">{visibleLayerCount}/6</span>
             </div>
             <div className="layer-toggles">
               {LAYER_LABELS.map(({ key, label, shape, color }) => (
@@ -488,6 +520,8 @@ export default function App() {
                 )}
               </div>
               <div className="map-toolbar-right">
+                <span>{filteredH3.length} H3 cells</span>
+                <span>·</span>
                 <span>{filteredGps.length.toLocaleString()} GPS pts</span>
                 <span>·</span>
                 <span>{filteredStores.length} POIs</span>
@@ -495,6 +529,13 @@ export default function App() {
                 <span>{filteredOverlap.length} pairs</span>
               </div>
             </div>
+
+            <TimeSliderControl
+              selectedHour={selectedHour}
+              availableHours={availableHours}
+              onSelectHour={setSelectedHour}
+              onResetHour={() => setSelectedHour('')}
+            />
 
             <div className="map-stage">
               {loading && !rawData && (
@@ -506,8 +547,23 @@ export default function App() {
                 catchmentGeoJson={filteredCatchments}
                 hourlyRecords={filteredHourly}
                 overlapRecords={filteredOverlap}
+                h3Records={filteredH3}
                 visibleLayers={visibleLayers}
               />
+            </div>
+
+            <div className="h3-legend-bar" data-testid="h3-legend-bar">
+              <span className="h3-legend-title">
+                3D H3 Density (Res {h3Resolution} · {classification})
+              </span>
+              <div className="h3-legend-scale">
+                <span>Low</span>
+                <span className="h3-gradient-ramp" aria-hidden="true" />
+                <span>High ({h3PeakVisitors} max visitors)</span>
+              </div>
+              <span className="h3-legend-note">
+                Column height &amp; color = deduplicated unique visitors
+              </span>
             </div>
           </div>
 

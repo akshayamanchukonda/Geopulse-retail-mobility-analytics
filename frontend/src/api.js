@@ -24,6 +24,7 @@ export async function fetchAllDashboardData({
   date = null,
   hour = null,
   poiId = null,
+  h3Resolution = 10,
   gpsLimit = 1800
 } = {}) {
   const hasDateFilter = date !== null && date !== '';
@@ -33,6 +34,7 @@ export async function fetchAllDashboardData({
   const poiParam = poiId ? `&poi_id=${encodeURIComponent(poiId)}` : '';
   const storeParam = poiId ? `&store_id=${encodeURIComponent(poiId)}` : '';
   const clsParam = `classification=${encodeURIComponent(classification)}`;
+  const resParam = `resolution=${encodeURIComponent(h3Resolution)}`;
   const hourlyQuery = [
     dateParam.replace(/^&/, ''),
     hourParam.replace(/^&/, ''),
@@ -59,7 +61,18 @@ export async function fetchAllDashboardData({
     { key: 'gps', url: `/api/gps-movements?limit=${gpsLimit}${dateParam}${hourParam}${poiParam}`, fallback: { data_source: 'unavailable', count: 0, records: [] } },
     { key: 'hourly', url: `/api/hourly-visitors${hourlySuffix}`, fallback: { data_source: 'unavailable', count: 0, records: [] } },
     { key: 'overlap', url: `/api/store-overlap?${clsParam}${dateParam}${hourParam}`, fallback: { data_source: 'unavailable', count: 0, records: [] } },
-    { key: 'storeComparison', url: `/api/store-comparison?${comparisonQuery}`, fallback: { data_source: 'unavailable', count: 0, summary: {}, stores: [] } }
+    { key: 'storeComparison', url: `/api/store-comparison?${comparisonQuery}`, fallback: { data_source: 'unavailable', count: 0, summary: {}, stores: [] } },
+    {
+      key: 'h3',
+      url: `/api/h3-aggregation?${resParam}&${clsParam}${dateParam}${hourParam}${poiParam}`,
+      fallback: {
+        data_source: 'unavailable',
+        resolution: h3Resolution,
+        count: 0,
+        summary: { total_cells: 0, total_observations: 0, max_unique_visitors: 0, total_cell_visitor_visits: 0 },
+        hexagons: []
+      }
+    }
   ];
 
   if (hasHourFilter) {

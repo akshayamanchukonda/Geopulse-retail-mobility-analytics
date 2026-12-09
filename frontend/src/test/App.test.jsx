@@ -169,6 +169,36 @@ const MOCK_API_PAYLOAD = {
         hourly_breakdown: []
       }
     ]
+  },
+  '/api/h3-aggregation': {
+    data_source: 'local_fallback',
+    classification: 'STRICT_GEOFENCE',
+    resolution: 10,
+    count: 1,
+    summary: {
+      total_cells: 1,
+      total_observations: 1200,
+      max_unique_visitors: 65,
+      total_cell_visitor_visits: 65
+    },
+    hexagons: [
+      {
+        h3_index: '8a2a100d2c27fff',
+        resolution: 10,
+        center_lat: 40.750596,
+        center_lon: -73.988812,
+        visit_hour: 10,
+        classification: 'STRICT_GEOFENCE',
+        unique_visitors: 65,
+        strict_unique_visitors: 65,
+        catchment_unique_visitors: 67,
+        observation_count: 1200,
+        strict_observations: 900,
+        primary_poi_id: 'POI_APPLE_02',
+        primary_poi_name: 'Apple Store Retail',
+        primary_poi_category: 'Electronics'
+      }
+    ]
   }
 };
 
@@ -204,6 +234,9 @@ describe('GeoPulse Dashboard App', () => {
     });
 
     expect(screen.getByTestId('kepler-gl-mock')).toBeInTheDocument();
+    expect(screen.getByTestId('time-slider-control')).toBeInTheDocument();
+    expect(screen.getByTestId('h3-legend-bar')).toBeInTheDocument();
+    expect(screen.getByTestId('h3-resolution-select')).toHaveValue('10');
     expect(screen.getByTestId('store-comparison-section')).toBeInTheDocument();
     expect(screen.getByTestId('hourly-trend-section')).toBeInTheDocument();
     expect(screen.getByTestId('data-source-badge')).toHaveTextContent('Local Sample Fallback');
@@ -234,6 +267,12 @@ describe('GeoPulse Dashboard App', () => {
     fireEvent.change(hourSelect, { target: { value: '10' } });
     await waitFor(() => {
       expect(global.fetch).toHaveBeenCalledWith(expect.stringContaining('hour=10'));
+    });
+
+    const resSelect = screen.getByTestId('h3-resolution-select');
+    fireEvent.change(resSelect, { target: { value: '9' } });
+    await waitFor(() => {
+      expect(global.fetch).toHaveBeenCalledWith(expect.stringContaining('/api/h3-aggregation?resolution=9'));
     });
   });
 

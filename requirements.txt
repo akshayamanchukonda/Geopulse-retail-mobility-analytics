@@ -17,3 +17,4 @@ pyyaml>=6.0.1
 
 # Geospatial calculations (Optional high-performance geometry, fallback in pure Python)
 shapely>=2.0.0
+h3>=4.1.0,<5.0.0

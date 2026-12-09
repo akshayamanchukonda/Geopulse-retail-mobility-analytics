@@ -1133,3 +1133,217 @@ tbody tr:hover {
   border-radius: 50%;
   flex-shrink: 0;
 }
+
+/* Week 4 Day 4 & 5: H3 Hexagon Legend & 24-Hour Time Slider */
+.legend-swatch.swatch-hex {
+  border-radius: 2px;
+  clip-path: polygon(25% 0%, 75% 0%, 100% 50%, 75% 100%, 25% 100%, 0% 50%);
+}
+
+.time-slider-bar {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 15px;
+  background: rgba(9, 15, 29, 0.94);
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.time-slider-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.time-slider-heading {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.time-slider-title {
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: #e2e8f0;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.time-hour-badge {
+  font-size: 0.78rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: #38bdf8;
+  background: rgba(56, 189, 248, 0.14);
+  border: 1px solid rgba(56, 189, 248, 0.28);
+  padding: 2px 9px;
+  border-radius: 999px;
+}
+
+.time-status-pill {
+  font-size: 0.71rem;
+  font-weight: 600;
+  padding: 2px 8px;
+  border-radius: 999px;
+}
+
+.time-status-pill.has-data {
+  color: #34d399;
+  background: rgba(16, 185, 129, 0.14);
+  border: 1px solid rgba(16, 185, 129, 0.3);
+}
+
+.time-status-pill.is-empty {
+  color: #fbbf24;
+  background: rgba(245, 158, 11, 0.14);
+  border: 1px solid rgba(245, 158, 11, 0.3);
+}
+
+.time-transport-controls {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.time-btn {
+  background: rgba(15, 23, 42, 0.9);
+  color: #e2e8f0;
+  border: 1px solid rgba(148, 163, 184, 0.28);
+  border-radius: 6px;
+  padding: 4px 10px;
+  font-size: 0.76rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 0.15s ease, border-color 0.15s ease;
+}
+
+.time-btn:hover:not(:disabled) {
+  background: rgba(30, 41, 59, 0.95);
+  border-color: rgba(56, 189, 248, 0.55);
+}
+
+.time-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.time-btn-primary {
+  background: rgba(14, 165, 233, 0.22);
+  border-color: rgba(56, 189, 248, 0.5);
+  color: #7dd3fc;
+}
+
+.time-btn-primary.is-playing {
+  background: rgba(245, 158, 11, 0.22);
+  border-color: rgba(245, 158, 11, 0.55);
+  color: #fde68a;
+}
+
+.speed-select-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 0.74rem;
+  color: var(--text-secondary);
+}
+
+.speed-select-label select {
+  background: rgba(15, 23, 42, 0.95);
+  color: #f8fafc;
+  border: 1px solid rgba(148, 163, 184, 0.28);
+  border-radius: 6px;
+  padding: 3px 6px;
+  font-size: 0.74rem;
+}
+
+.time-range-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.time-range-row input[type='range'] {
+  flex: 1;
+  accent-color: #38bdf8;
+  cursor: pointer;
+}
+
+.time-edge-label {
+  font-size: 0.72rem;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-secondary);
+}
+
+.time-ticks-row {
+  display: grid;
+  grid-template-columns: repeat(24, minmax(0, 1fr));
+  gap: 2px;
+}
+
+.time-tick {
+  border: none;
+  border-radius: 4px;
+  padding: 2px 0;
+  font-size: 0.65rem;
+  font-variant-numeric: tabular-nums;
+  background: rgba(15, 23, 42, 0.55);
+  color: #64748b;
+  cursor: pointer;
+}
+
+.time-tick.has-obs {
+  background: rgba(16, 185, 129, 0.18);
+  color: #6ee7b7;
+}
+
+.time-tick.is-active {
+  background: #0ea5e9;
+  color: #082f49;
+  font-weight: 700;
+}
+
+.h3-legend-bar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 8px 15px;
+  background: rgba(11, 18, 32, 0.96);
+  border-top: 1px solid var(--border-subtle);
+  font-size: 0.75rem;
+  color: var(--text-secondary);
+}
+
+.h3-legend-title {
+  font-weight: 600;
+  color: #f8fafc;
+}
+
+.h3-legend-scale {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.h3-gradient-ramp {
+  width: 110px;
+  height: 8px;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #0ea5e9, #22d3ee, #10b981, #f59e0b, #f97316, #f43f5e);
+}
+
+.h3-legend-note {
+  font-size: 0.72rem;
+  color: #94a3b8;
+}
+
+@media (max-width: 720px) {
+  .time-ticks-row {
+    grid-template-columns: repeat(12, minmax(0, 1fr));
+  }
+}
