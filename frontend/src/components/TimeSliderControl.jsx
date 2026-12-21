@@ -89,7 +89,7 @@ export default function TimeSliderControl({
     if (onResetHour) {
       onResetHour();
     } else {
-      onSelectHour('');
+      onSelectHour('0');
     }
   };
 

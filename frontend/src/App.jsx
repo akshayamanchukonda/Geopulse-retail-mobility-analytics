@@ -534,7 +534,7 @@ export default function App() {
               selectedHour={selectedHour}
               availableHours={availableHours}
               onSelectHour={setSelectedHour}
-              onResetHour={() => setSelectedHour('')}
+              onResetHour={() => setSelectedHour('0')}
             />
 
             <div className="map-stage">

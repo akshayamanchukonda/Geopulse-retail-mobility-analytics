@@ -6,7 +6,10 @@
 [![Snowflake](https://img.shields.io/badge/Snowflake-GEOGRAPHY-29B5E8.svg)](https://www.snowflake.com/)
 [![dbt](https://img.shields.io/badge/dbt-1.13-FF694B.svg)](https://www.getdbt.com/)
 [![Kepler.gl](https://img.shields.io/badge/Kepler.gl-Geospatial_BI-1FBAD6.svg)](https://kepler.gl/)
-[![Tests](https://img.shields.io/badge/Tests-69%20Passed-brightgreen.svg)]()
+[![Airflow](https://img.shields.io/badge/Apache_Airflow-2.10.5-017CEE.svg)](https://airflow.apache.org/)
+[![H3](https://img.shields.io/badge/Uber_H3-4.5.1-000000.svg)](https://h3geo.org/)
+[![Python Tests](https://img.shields.io/badge/Python_Tests-148%20Passed-brightgreen.svg)]()
+[![Frontend Tests](https://img.shields.io/badge/Frontend_Tests-17%20Passed-brightgreen.svg)]()
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 
 > **GeoPulse** is an enterprise-grade spatial data engineering and hyper-local retail mobility analytics platform. It ingests, cleanses, spatially joins, models, and visualizes high-velocity mobile GPS telemetry to deliver actionable foot-traffic intelligence, visit dwell times, 500m catchment pedestrian sizing, and micro-geofence conversion rates across physical retail commercial hubs.
@@ -29,11 +32,13 @@ GeoPulse provides an end-to-end data pipeline that generates physically realisti
 ## 2. Technology Stack
 
 - **Core Language:** Python 3.11.9
-- **Distributed Spatial Computing:** Apache Sedona 1.9.1 on PySpark 3.5.1 (Scala 2.12.18, Java 11)
-- **Cloud Data Warehouse:** Snowflake Data Cloud with native `GEOGRAPHY` support, `ST_MAKEPOINT`, `ST_DISTANCE`, and clustering keys
-- **Transformation Layer:** dbt (data build tool) 1.13 with `dbt-snowflake` adapter 1.12
-- **Geospatial BI Visualization:** Kepler.gl, Leaflet, CartoDB Dark Matter
-- **Quality Assurance & Testing:** Python `unittest` (69 automated tests), dbt schema & singular data tests (21 tests)
+- **Distributed Spatial Computing:** Apache Sedona 1.9.1 on PySpark 3.5.1 (Scala 2.12.18, Java 11), including native `ST_H3CellIDs`
+- **Hexagonal Spatial Indexing:** Uber H3 4.5.1 (configurable resolutions `6–12`, default `10` at ~66m edge length)
+- **Workflow Orchestration:** Apache Airflow 2.10.5 (Docker Compose + PostgreSQL 15 + isolated `/opt/dbt_venv`)
+- **Cloud Data Warehouse:** Snowflake Data Cloud (`GEOPULSE_DB`, `COMPUTE_WH`, `RAW`/`STAGING`/`ANALYTICS` schemas) with local fallback mode
+- **Transformation Layer:** dbt Core 1.13 with `dbt-snowflake` 1.12.6 (`stg_catchment_matches+` topological builds)
+- **Backend API & Frontend Dashboard:** Python `ThreadingHTTPServer` JSON API + React 18, Redux, Kepler.gl 3.2.0, Vite 5.4, OpenFreeMap basemaps
+- **Quality Assurance & Testing:** Python `unittest` (`148` automated tests), Frontend `vitest` (`17` automated tests), and dbt schema & singular SQL tests (`84` nodes under `stg_catchment_matches+`)
 - **Configuration & Security:** Process-scoped environment variables, strict `.gitignore` protecting credentials and datasets
 
 ---
@@ -51,7 +56,9 @@ flowchart TD
     F --> G
     G --> H["8. dbt Analytics Marts<br/>(mart_retail_poi_dwell, mart_hourly_store_visitors)"]
     H --> I["9. Hourly Visitor Metrics<br/>(500m Visitors, Geofence Hits, Conversions)"]
-    I --> J["10. Validation & Quality Gates<br/>(50 Store-Hour Comparison, 69 Tests, 21 dbt Tests)"]
+    I --> J["10. Validation & Quality Gates<br/>(50 Store-Hour Comparison, 148 Python Tests, 17 Frontend Tests)"]
+    J --> K["11. Apache Airflow 2.10.5 DAG<br/>(6-Task Daily Orchestration + dbt build)"]
+    K --> L["12. React + Kepler.gl 3.2.0 Dashboard<br/>(3D H3 Hexagons + 24-Hour Time Slider)"]
 ```
 
 ---
@@ -71,7 +78,9 @@ flowchart TD
 | **Snowflake Raw Ingestion** | Live loading into `GEOPULSE_DB` | **301,965 rows loaded** (Account `MTQYIST-WL54051`) | **LIVE VERIFIED** |
 | **dbt Models Executed** | Medallion transformation views & tables | **6 models total** (2 Day 3 models live verified) | **PASS** |
 | **dbt Quality Tests** | Schema & custom singular tests | **21 / 21 selected tests passed** (0 errors, 0 warnings) | **PASS** |
-| **Python Automated Tests** | Regression suite pass rate | **69 passed, 0 failed, 0 errors** (56.33s) | **PASS** |
+| **Python Automated Tests** | Full Python regression suite | **148 passed, 0 failed, 0 errors** | **PASS** |
+| **Frontend Automated Tests** | React + Kepler.gl + Time Slider (`vitest`) | **17 passed, 0 failed** (`5` test files) | **PASS** |
+| **Airflow & dbt Orchestration** | 6-task daily DAG (`geopulse_daily_pipeline`) | **84 dbt nodes** (`stg_catchment_matches+`) | **PASS** |
 | **Cloud Cost Governance** | Auto-suspension of `COMPUTE_WH` | Enforced in `finally` blocks; zero continuous compute | **PASS** |
 
 ---
@@ -211,6 +220,11 @@ npm run dev
 
 ## 8. Documentation Index
 
+* [GeoPulse Completion Audit](GEOPULSE_COMPLETION_AUDIT.md)
+* [Final Four Requirements Report](GEOPULSE_FINAL_FOUR_REQUIREMENTS_REPORT.md)
+* [Snowflake Live Integration Report](SNOWFLAKE_LIVE_INTEGRATION_REPORT.md)
+* [Week 4 Hourly Map Sync Fix Report](WEEK4_HOURLY_MAP_SYNC_FIX_REPORT.md)
+* [Week 4 Slider Final Verification](WEEK4_SLIDER_FINAL_VERIFICATION.md)
 * [Week 4 Day 3 Airflow & dbt Final Report](reports/WEEK4_DAY3_FINAL_REPORT.md)
 * [Week 4 Day 4 H3 Spatial Aggregation & 3D Kepler Report](reports/WEEK4_DAY4_FINAL_REPORT.md)
 * [Week 4 Day 5 24-Hour Time Slider & Animation Report](reports/WEEK4_DAY5_FINAL_REPORT.md)

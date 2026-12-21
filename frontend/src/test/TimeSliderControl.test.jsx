@@ -10,7 +10,7 @@ function ControlledSliderHarness({ initialHour = '', availableHours = [9, 10, 11
       selectedHour={hour}
       availableHours={availableHours}
       onSelectHour={setHour}
-      onResetHour={() => setHour('')}
+      onResetHour={() => setHour('0')}
     />
   );
 }
@@ -52,7 +52,7 @@ describe('TimeSliderControl (24-Hour Slider & Animation)', () => {
 
     fireEvent.click(screen.getByTestId('time-reset-btn'));
     expect(screen.getByTestId('time-slider-hour-display')).toHaveTextContent(
-      'All Hours (00:00 – 23:59 UTC)'
+      '00:00 – 00:59 UTC'
     );
   });
 

@@ -92,6 +92,16 @@ export function filterValidH3Rows(records = [], poiId = '') {
   });
 }
 
+function emptyRowDataset(id, label, fieldNames) {
+  return {
+    info: { id, label },
+    data: {
+      fields: fieldNames.map((name) => ({ name })),
+      rows: []
+    }
+  };
+}
+
 export function buildKeplerDatasetsAndConfig({
   gpsRecords = [],
   storeRecords = [],
@@ -167,6 +177,69 @@ export function buildKeplerDatasetsAndConfig({
         info: { id: 'h3_hexagons', label: 'F. H3 3D Hexagons' },
         data: processedH3
       });
+    }
+  }
+
+  // When base map datasets (stores/catchments) are present, explicitly emit empty
+  // time-varying datasets so Kepler.gl clears stale hexagons/points/arcs on empty hours.
+  if (datasets.length > 0) {
+    const existingIds = new Set(datasets.map((d) => d.info.id));
+    if (!existingIds.has('gps_movements')) {
+      datasets.push(
+        emptyRowDataset('gps_movements', 'A. GPS Device Movement', [
+          'device_id',
+          'observed_at',
+          'visit_hour',
+          'latitude',
+          'longitude',
+          'matched_poi_name',
+          'movement_state',
+          'is_inside_store_geofence'
+        ])
+      );
+    }
+    if (!existingIds.has('hourly_activity')) {
+      datasets.push(
+        emptyRowDataset('hourly_activity', 'D. Hourly Visitor Activity', [
+          'store_name',
+          'visit_date',
+          'visit_hour',
+          'geofence_unique_visitors',
+          'unique_visitors',
+          'total_catchment_pings',
+          'latitude',
+          'longitude'
+        ])
+      );
+    }
+    if (!existingIds.has('store_overlap')) {
+      datasets.push(
+        emptyRowDataset('store_overlap', 'E. Store Mobility Overlap', [
+          'store_a_name',
+          'store_b_name',
+          'store_a_lat',
+          'store_a_lon',
+          'store_b_lat',
+          'store_b_lon',
+          'visit_classification',
+          'shared_count_metric',
+          'store_a_pct_metric',
+          'store_b_pct_metric',
+          'jaccard_pct_metric'
+        ])
+      );
+    }
+    if (!existingIds.has('h3_hexagons')) {
+      datasets.push(
+        emptyRowDataset('h3_hexagons', 'F. H3 3D Hexagons', [
+          'h3_index',
+          'unique_visitors',
+          'strict_unique_visitors',
+          'catchment_unique_visitors',
+          'observation_count',
+          'primary_poi_name'
+        ])
+      );
     }
   }
 
